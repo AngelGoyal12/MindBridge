@@ -19,6 +19,7 @@ import {
   createCoordinatorProgressUpdate,
   createDepartmentActionRequest,
   getCoordinatorCases,
+  getSimilarCases,
   getCoordinatorActionRequests,
   getCoordinatorTasks,
   getDepartmentCases,
@@ -60,6 +61,9 @@ function CaseRows({
   const [actionErrors, setActionErrors] = useState({});
   const [actionLoading, setActionLoading] = useState({});
   const [statusLoading, setStatusLoading] = useState({});
+  const [similarCases, setSimilarCases] = useState([]);
+  const [similarLoading, setSimilarLoading] = useState(false);
+  const [similarError, setSimilarError] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -86,6 +90,45 @@ const selectedCaseTasks = useMemo(
   [tasks, selectedCase?.id]
 );
   const caseItem = selectedCase;
+
+  useEffect(() => {
+  if (role !== "coordinator" || !selectedCase?.id) {
+    setSimilarCases([]);
+    return;
+  }
+
+  let isActive = true;
+
+  async function loadSimilarCases() {
+    try {
+      setSimilarLoading(true);
+      setSimilarError("");
+
+      const response = await getSimilarCases(selectedCase.id);
+
+      if (isActive) {
+        setSimilarCases(response.similar_cases || []);
+      }
+    } catch (err) {
+      if (isActive) {
+        setSimilarError(
+          err.message || "Unable to load similar cases."
+        );
+        setSimilarCases([]);
+      }
+    } finally {
+      if (isActive) {
+        setSimilarLoading(false);
+      }
+    }
+  }
+
+  loadSimilarCases();
+
+  return () => {
+    isActive = false;
+  };
+}, [role, selectedCase?.id]);
 
   async function saveCoordinator(caseItem) {
     if (assignmentLoading[caseItem.id]) return;
@@ -843,6 +886,47 @@ const selectedCaseTasks = useMemo(
             {/* AI CASE ACTION PLAN */}
             {role === "coordinator" && (
               <CoordinatorCaseActionPlan caseItem={caseItem} />
+            )}
+
+
+            {role === "coordinator" && (
+              <section className="similar-cases-section">
+                <div className="section-overline">AI-POWERED INSIGHT</div>
+                <h3>Similar Past Cases</h3>
+
+                {similarLoading && <p>Finding similar cases...</p>}
+
+                {similarError && (
+                  <p role="alert" className="field-error">
+                    {similarError}
+                  </p>
+                )}
+
+                {!similarLoading && !similarError && similarCases.length === 0 && (
+                  <p>No similar cases found for this complaint.</p>
+                )}
+
+                {!similarLoading && similarCases.length > 0 && (
+                  <div className="similar-cases-list">
+                    {similarCases.map((item) => (
+                      <div className="similar-case-item" key={item.case_id}>
+                        <div>
+                          <strong>CASE #{item.case_id}</strong>
+                          <span>{item.title}</span>
+                        </div>
+
+                        <div>
+                          <span>{item.category?.replaceAll("_", " ")}</span>
+                          <span>
+                            {caseStatusLabel(item.status)}
+                          </span>
+                          <strong>{item.similarity}% match</strong>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             )}
 
             {/* TASK MANAGEMENT */}

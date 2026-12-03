@@ -8,3 +8,4 @@ pwdlib[argon2]
 email-validator
 scikit-learn
 joblib
+sentence-transformers==6.3.0

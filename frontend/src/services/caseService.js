@@ -64,6 +64,13 @@ export function getCoordinatorCases() {
   return apiRequest("/api/v1/coordinator/cases");
 }
 
+
+export function getSimilarCases(caseId) {
+  return apiRequest(
+    `/api/v1/coordinator/cases/${encodeURIComponent(caseId)}/similar`
+  );
+}
+
 export function updateCoordinatorCaseStatus(caseId, status, closureOutcome) {
   return apiRequest(
     `/api/v1/coordinator/cases/${encodeURIComponent(caseId)}/status`,

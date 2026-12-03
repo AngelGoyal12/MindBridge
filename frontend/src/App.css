@@ -6413,3 +6413,120 @@ html {
     width: 100%;
   }
 }
+
+
+/* AI SIMILAR CASES */
+
+/* POLISHED SIMILAR CASES UI */
+
+.similar-cases-section {
+  margin-top: 26px;
+  padding: 24px;
+  background: #fcfbf8;
+  border: 1px solid #e9e5dc;
+  border-radius: 16px;
+}
+
+.similar-cases-section .section-overline {
+  color: #8a8e7d;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  margin-bottom: 8px;
+}
+
+.similar-cases-section h3 {
+  margin: 0 0 20px !important;
+  color: #29382f;
+  font-size: 19px !important;
+  font-weight: 700;
+}
+
+.similar-cases-list {
+  display: grid;
+  gap: 12px;
+}
+
+.similar-case-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 20px;
+  background: #ffffff;
+  border: 1px solid #eae8e0;
+  border-radius: 12px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+
+.similar-case-item:hover {
+  border-color: #b8c4b5;
+  box-shadow: 0 5px 16px rgba(40, 55, 43, 0.06);
+  transform: translateY(-2px);
+}
+
+.similar-case-item > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.similar-case-item > div:first-child strong {
+  color: #536b59;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.similar-case-item > div:first-child span {
+  color: #29382f;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.similar-case-item > div:last-child span {
+  padding: 6px 10px;
+  background: #f3f4ef;
+  border-radius: 20px;
+  color: #687568;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.similar-case-item > div:last-child strong {
+  padding: 7px 11px;
+  background: #eaf2e9;
+  border-radius: 8px;
+  color: #426348;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.similar-cases-section p {
+  color: #858b80;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@media (max-width: 650px) {
+  .similar-cases-section {
+    padding: 17px;
+  }
+
+  .similar-case-item {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+    padding: 15px;
+  }
+
+  .similar-case-item > div {
+    gap: 9px;
+  }
+}

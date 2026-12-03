@@ -16,7 +16,7 @@ from ai_service.groq_service import (
     generate_case_action_plan,
 )
 
-
+from ai_service.similar_cases import find_similar_cases
 import joblib
 from pathlib import Path
 
@@ -4074,4 +4074,53 @@ def predict_case_category(
         "predicted_category": str(predicted_category),
         "confidence": round(confidence, 4),
         "message": "AI suggestion only. Please review before submitting."
+    }
+
+
+
+@app.get("/api/v1/coordinator/cases/{case_id}/similar")
+def get_similar_cases(
+    case_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        require_roles(Role.COORDINATOR.value)
+    ),
+):
+    # Fetch only the case assigned to this coordinator.
+    current_case = (
+        db.query(models.Case)
+        .filter(
+            models.Case.id == case_id,
+            models.Case.assigned_coordinator_id == current_user.id
+        )
+        .first()
+    )
+
+    if current_case is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Assigned case not found."
+        )
+
+    # Fetch other cases assigned to the same coordinator.
+    candidate_cases = (
+        db.query(models.Case)
+        .filter(
+            models.Case.assigned_coordinator_id == current_user.id,
+            models.Case.id != case_id
+        )
+        .all()
+    )
+
+    similar_cases = find_similar_cases(
+        current_case=current_case,
+        candidate_cases=candidate_cases,
+        vectorizer=ai_vectorizer,
+        top_n=3
+    )
+
+    return {
+        "case_id": current_case.id,
+        "total_matches": len(similar_cases),
+        "similar_cases": similar_cases
     }
