@@ -40,3 +40,7 @@ Thumbs.db
 
 # Temporary local backup files
 frontend/stash-changes.txt
+
+mindbridge_mysql_backup.tar.gz
+.env
+backend/.env

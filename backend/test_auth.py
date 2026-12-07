@@ -2229,7 +2229,7 @@ def test_non_student_roles_are_denied_student_case_apis(
         _login_and_get_csrf(test_client, email)
 
         assert test_client.get("/api/v1/cases").status_code == 403
-        assert test_client.get("/api/v1/notifications").status_code == 403
+        assert test_client.get("/api/v1/notifications").status_code == 200
 
 
 def test_coordinator_scope_and_identity_fields(

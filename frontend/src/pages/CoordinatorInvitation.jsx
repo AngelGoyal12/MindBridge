@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { acceptCoordinatorInvitation } from "../services/caseService";
 
 const passwordRequirements = [
@@ -18,6 +18,7 @@ export default function CoordinatorInvitation() {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPasswords, setShowPasswords] = useState(false);
   const [error, setError] = useState(
     token ? "" : "This invitation link is missing its security token.",
   );
@@ -91,16 +92,27 @@ export default function CoordinatorInvitation() {
           </div>
           <div className="field-group">
             <label htmlFor="coordinator-password">Create password</label>
-            <input
-              id="coordinator-password"
-              type="password"
-              autoComplete="new-password"
-              minLength={12}
-              maxLength={128}
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
+            <div className="auth-password-input">
+              <input
+                id="coordinator-password"
+                type={showPasswords ? "text" : "password"}
+                autoComplete="new-password"
+                minLength={12}
+                maxLength={128}
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <button
+                type="button"
+                className="auth-password-toggle"
+                aria-label={showPasswords ? "Hide passwords" : "Show passwords"}
+                aria-pressed={showPasswords}
+                onClick={() => setShowPasswords((shown) => !shown)}
+              >
+                {showPasswords ? <Eye size={17} /> : <EyeOff size={17} />}
+              </button>
+            </div>
             <ul aria-label="Password requirements">
               {passwordRequirements.map(([label, isSatisfied]) => (
                 <li key={label} aria-label={`${label}${isSatisfied(password) ? ", met" : ""}`}>
@@ -111,16 +123,27 @@ export default function CoordinatorInvitation() {
           </div>
           <div className="field-group">
             <label htmlFor="coordinator-confirm-password">Confirm password</label>
-            <input
-              id="coordinator-confirm-password"
-              type="password"
-              autoComplete="new-password"
-              minLength={12}
-              maxLength={128}
-              required
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-            />
+            <div className="auth-password-input">
+              <input
+                id="coordinator-confirm-password"
+                type={showPasswords ? "text" : "password"}
+                autoComplete="new-password"
+                minLength={12}
+                maxLength={128}
+                required
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+              />
+              <button
+                type="button"
+                className="auth-password-toggle"
+                aria-label={showPasswords ? "Hide passwords" : "Show passwords"}
+                aria-pressed={showPasswords}
+                onClick={() => setShowPasswords((shown) => !shown)}
+              >
+                {showPasswords ? <Eye size={17} /> : <EyeOff size={17} />}
+              </button>
+            </div>
           </div>
           {error && (
             <p role="alert" className="field-error">

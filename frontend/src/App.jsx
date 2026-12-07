@@ -1,6 +1,6 @@
 // import Login from "./pages/Login.jsx";
 // import Register from "./pages/Register";
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, useEffect, useRef, useState } from 'react';
 import {
   BrowserRouter,
   NavLink,
@@ -40,6 +40,8 @@ import { caseStatusLabel, normalizeCaseStatus, roleLabel } from './services/case
 
 const Login = lazy(() => import("./pages/Login.jsx"));
 const Register = lazy(() => import("./pages/Register.jsx"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword.jsx"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword.jsx"));
 const SubmitCase = lazy(() => import("./pages/SubmitCase.jsx"));
 const MyCases = lazy(() => import("./pages/MyCases.jsx"));
 const CaseDetails = lazy(() => import("./pages/CaseDetails.jsx"));
@@ -266,7 +268,7 @@ function Navbar() {
             </div>
           )}
 
-          {user?.role === 'student' && (
+          {user && (
             <NavLink
               to="/notifications"
               className="nav-notifications"
@@ -1003,6 +1005,11 @@ export default function App() {
               <Route path="/" element={<Home />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
+              <Route
+                path="/forgot-password"
+                element={<ForgotPassword />}
+              />
+              <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/verify-email" element={<VerifyEmail />} />
               <Route path="/department-portal" element={<DepartmentPortal />} />
               <Route
@@ -1084,7 +1091,7 @@ export default function App() {
               <Route
                 path="/notifications"
                 element={
-                  <ProtectedRoute roles={['student']}>
+                  <ProtectedRoute>
                     <Notifications />
                   </ProtectedRoute>
                 }

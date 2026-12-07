@@ -8,134 +8,180 @@ import {
 
 import { useAuth } from "./authContext";
 import { NotificationContext } from "./notificationContext";
+import useNotificationWebSocket from "../hooks/useNotificationWebSocket";
 import {
   getMyNotificationActivity,
-  notificationReadStorageKey,
+  getUnreadNotificationCount,
+  markAllNotificationsRead,
+  markNotificationRead,
+  normalizeNotification,
+  deleteNotification,
 } from "../services/notificationService";
-
-function loadReadState(storageKey) {
-  try {
-    const value = JSON.parse(localStorage.getItem(storageKey) || "{}");
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? value
-      : {};
-  } catch {
-    return {};
-  }
-}
 
 export function NotificationProvider({ children }) {
   const { user } = useAuth();
   const userKey = user?.id ?? user?.email ?? "";
-  const storageKey = userKey ? notificationReadStorageKey(userKey) : "";
   const [activity, setActivity] = useState({
     ownerKey: "",
     cases: [],
     items: [],
   });
-  const [readStates, setReadStates] = useState({});
   const [loadState, setLoadState] = useState({
     ownerKey: "",
     loading: false,
   });
-  const [errors, setErrors] = useState({});
-  const [readErrors, setReadErrors] = useState({});
+  const [error, setError] = useState("");
+  const [readStateError, setReadStateError] = useState("");
+  const [unreadCount, setUnreadCount] = useState(0);
   const requestSequence = useRef(0);
 
   const refresh = useCallback(async () => {
-    const requestId = ++requestSequence.current;
-    if (user?.role !== "student") return;
+    if (!user) {
+      setActivity({ ownerKey: "", cases: [], items: [] });
+      setUnreadCount(0);
+      return;
+    }
 
+    const requestId = ++requestSequence.current;
     setLoadState({ ownerKey: userKey, loading: true });
-    setErrors((current) => ({ ...current, [userKey]: "" }));
+    setError("");
     try {
-      const result = await getMyNotificationActivity();
+      const [result, count] = await Promise.all([
+        getMyNotificationActivity(),
+        getUnreadNotificationCount(),
+      ]);
       if (requestId === requestSequence.current) {
         setActivity({
           ownerKey: userKey,
           cases: result.cases,
           items: result.notifications,
         });
+        setUnreadCount(count);
       }
     } catch (loadError) {
       if (requestId === requestSequence.current) {
-        setActivity({ ownerKey: userKey, cases: [], items: [] });
-        setErrors((current) => ({
-          ...current,
-          [userKey]: loadError.message || "Could not load your updates.",
-        }));
+        setError(loadError.message || "Could not load your notifications.");
+        setUnreadCount(0);
       }
     } finally {
       if (requestId === requestSequence.current) {
         setLoadState({ ownerKey: userKey, loading: false });
       }
     }
-  }, [user?.role, userKey]);
+  }, [user, userKey]);
 
   useEffect(() => {
-    if (user?.role === "student") {
-      refresh();
+    if (user) {
+      Promise.resolve().then(refresh);
     } else {
       requestSequence.current += 1;
+      Promise.resolve().then(() => {
+        setActivity({ ownerKey: "", cases: [], items: [] });
+        setUnreadCount(0);
+        setError("");
+        setReadStateError("");
+      });
     }
-  }, [refresh, user?.role]);
+  }, [refresh, user]);
 
-  const visibleActivity = useMemo(
-    () =>
-      activity.ownerKey === userKey
-        ? activity
-        : { ownerKey: userKey, cases: [], items: [] },
-    [activity, userKey],
-  );
-  const { items, cases } = visibleActivity;
-  const readState = useMemo(
-    () =>
-      storageKey
-        ? readStates[storageKey] ?? loadReadState(storageKey)
-        : {},
-    [readStates, storageKey],
-  );
-  const loading =
-    user?.role === "student" &&
-    (loadState.ownerKey === userKey ? loadState.loading : true);
-  const error = errors[userKey] || "";
-  const readStateError = readErrors[storageKey] || "";
-  const unreadCount = items.reduce(
-    (count, item) => count + (readState[item.id] ? 0 : 1),
-    0,
-  );
-
-  const updateReadState = useCallback(
-    (nextState) => {
-      if (!storageKey) return false;
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(nextState));
-        setReadStates((current) => ({ ...current, [storageKey]: nextState }));
-        setReadErrors((current) => ({ ...current, [storageKey]: "" }));
-        return true;
-      } catch {
-        setReadErrors((current) => ({
-          ...current,
-          [storageKey]: "Read status could not be saved in this browser.",
-        }));
-        return false;
+  const handleIncomingNotification = useCallback(
+    (notification) => {
+      const normalized = normalizeNotification(notification);
+      setActivity((current) => {
+        const items =
+          current.ownerKey === userKey ? current.items : [];
+        if (items.some((item) => item.id === normalized.id)) return current;
+        return {
+          ownerKey: userKey,
+          cases: current.ownerKey === userKey ? current.cases : [],
+          items: [normalized, ...items],
+        };
+      });
+      if (!normalized.isRead) {
+        setUnreadCount((count) => count + 1);
       }
     },
-    [storageKey],
+    [userKey],
   );
+
+  useNotificationWebSocket({
+    enabled: Boolean(user),
+    onNotification: handleIncomingNotification,
+    onReconnect: refresh,
+  });
+
+  const visibleActivity =
+    activity.ownerKey === userKey
+      ? activity
+      : { ownerKey: userKey, cases: [], items: [] };
+  const { items, cases } = visibleActivity;
+  const loading =
+    loadState.ownerKey === userKey ? loadState.loading : Boolean(user);
 
   const markAsRead = useCallback(
-    (id) => updateReadState({ ...readState, [id]: true }),
-    [readState, updateReadState],
+    async (id) => {
+      setReadStateError("");
+      try {
+        await markNotificationRead(id);
+        setActivity((current) => {
+          const target = current.items.find((item) => item.id === id);
+          if (target && !target.isRead) {
+            setUnreadCount((count) => Math.max(0, count - 1));
+          }
+          return {
+            ...current,
+            items: current.items.map((item) =>
+              item.id === id
+                ? { ...item, isRead: true, readAt: new Date().toISOString() }
+                : item,
+            ),
+          };
+        });
+      } catch (readError) {
+        setReadStateError(
+          readError.message || "Could not update the notification.",
+        );
+      }
+    },
+    [],
   );
 
-  const markAllAsRead = useCallback(() => {
-    const nextState = { ...readState };
-    items.forEach((item) => {
-      nextState[item.id] = true;
-    });
-    return updateReadState(nextState);
-  }, [items, readState, updateReadState]);
+  const markAllAsRead = useCallback(async () => {
+    setReadStateError("");
+    try {
+      await markAllNotificationsRead();
+      setActivity((current) => ({
+        ...current,
+        items: current.items.map((item) => ({ ...item, isRead: true })),
+      }));
+      setUnreadCount(0);
+    } catch (readError) {
+      setReadStateError(
+        readError.message || "Could not mark notifications as read.",
+      );
+    }
+  }, []);
+
+  const removeNotification = useCallback(async (id) => {
+    setReadStateError("");
+    try {
+      await deleteNotification(id);
+      setActivity((current) => {
+        const target = current.items.find((item) => item.id === id);
+        if (target && !target.isRead) {
+          setUnreadCount((count) => Math.max(0, count - 1));
+        }
+        return {
+          ...current,
+          items: current.items.filter((item) => item.id !== id),
+        };
+      });
+    } catch (deleteError) {
+      setReadStateError(
+        deleteError.message || "Could not delete the notification.",
+      );
+    }
+  }, []);
 
   const value = useMemo(
     () => ({
@@ -148,7 +194,9 @@ export function NotificationProvider({ children }) {
       refresh,
       markAsRead,
       markAllAsRead,
-      isRead: (id) => Boolean(readState[id]),
+      removeNotification,
+      isRead: (id) =>
+        Boolean(items.find((item) => item.id === id)?.isRead),
     }),
     [
       items,
@@ -160,7 +208,7 @@ export function NotificationProvider({ children }) {
       refresh,
       markAsRead,
       markAllAsRead,
-      readState,
+      removeNotification,
     ],
   );
 

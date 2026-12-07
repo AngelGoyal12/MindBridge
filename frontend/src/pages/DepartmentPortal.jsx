@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, LockKeyhole } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  LockKeyhole,
+} from "lucide-react";
 import { useAuth } from "../context/authContext";
 
 export default function DepartmentPortal() {
@@ -8,6 +14,7 @@ export default function DepartmentPortal() {
   const { user, signIn, signOut } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -100,14 +107,30 @@ export default function DepartmentPortal() {
             </div>
             <div className="field-group">
               <label htmlFor="department-password">Password</label>
-              <input
-                id="department-password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
+              <div className="auth-password-input">
+                <input
+                  id="department-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((shown) => !shown)}
+                >
+                  {showPassword ? <Eye size={17} /> : <EyeOff size={17} />}
+                </button>
+              </div>
+              <div style={{ marginTop: "8px", textAlign: "right" }}>
+                <Link to="/forgot-password" style={{ fontSize: "13px" }}>
+                  Forgot Password?
+                </Link>
+              </div>
             </div>
             {error && (
               <p role="alert" className="field-error">

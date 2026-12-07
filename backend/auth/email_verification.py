@@ -235,6 +235,26 @@ def send_verification_email(email: str, otp: str, expiration_seconds: int) -> No
     send_email(message)
 
 
+def send_password_reset_email(
+    email: str,
+    token: str,
+    expiration_minutes: int,
+) -> None:
+    base_url = frontend_base_url()
+    reset_url = f"{base_url}/reset-password#token={token}"
+    message = EmailMessage()
+    message["Subject"] = "Reset your MindBridge password"
+    message["From"] = smtp_settings()[2]
+    message["To"] = email
+    message.set_content(
+        "A password reset was requested for your MindBridge account.\n\n"
+        f"Use this single-use link within {expiration_minutes} minutes:\n"
+        f"{reset_url}\n\n"
+        "If you did not request a password reset, you can ignore this email."
+    )
+    send_email(message)
+
+
 def prepare_verification(email: str, otp: str) -> tuple[str, datetime]:
     expiration_seconds, _, _, _ = otp_settings()
     return hash_otp(email, otp), datetime.now(timezone.utc) + timedelta(

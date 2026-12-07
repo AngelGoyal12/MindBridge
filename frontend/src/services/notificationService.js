@@ -1,31 +1,53 @@
+import { apiRequest } from "./api";
 import { getMyCases } from "./caseService";
 
-export async function getMyNotificationActivity() {
-  const cases = await getMyCases();
-
-  const notifications = cases
-    .flatMap((caseItem) =>
-      (Array.isArray(caseItem.progress_updates)
-        ? caseItem.progress_updates
-        : []
-      ).map((update) => ({
-        id: `${caseItem.id}-${update.id}`,
-        caseId: caseItem.id,
-        caseTitle: caseItem.title,
-        title: update.title,
-        message: update.message,
-        type: update.type,
-        createdAt: update.created_at,
-      })),
-    )
-    .sort(
-      (left, right) =>
-        new Date(right.createdAt || 0).getTime() -
-        new Date(left.createdAt || 0).getTime(),
-    );
-  return { cases, notifications };
+export function normalizeNotification(notification) {
+  return {
+    id: notification.id,
+    caseId: notification.case_id ?? null,
+    title: notification.title,
+    message: notification.message,
+    type: notification.notification_type,
+    isRead: Boolean(notification.is_read),
+    createdAt: notification.created_at,
+    readAt: notification.read_at,
+  };
 }
 
-export function notificationReadStorageKey(userKey) {
-  return `mindbridge_notifications_read:${userKey}`;
+export async function getNotifications({ skip = 0, limit = 50 } = {}) {
+  const notifications = await apiRequest(
+    `/api/v1/notifications?skip=${encodeURIComponent(skip)}&limit=${encodeURIComponent(limit)}`,
+  );
+  return notifications.map(normalizeNotification);
+}
+
+export async function getUnreadNotificationCount() {
+  const result = await apiRequest("/api/v1/notifications/unread-count");
+  return result.unread ?? 0;
+}
+
+export async function markNotificationRead(notificationId) {
+  return apiRequest(
+    `/api/v1/notifications/${encodeURIComponent(notificationId)}/read`,
+    { method: "PATCH" },
+  );
+}
+
+export async function markAllNotificationsRead() {
+  return apiRequest("/api/v1/notifications/read-all", {
+    method: "PATCH",
+  });
+}
+
+export async function deleteNotification(notificationId) {
+  return apiRequest(
+    `/api/v1/notifications/${encodeURIComponent(notificationId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function getMyNotificationActivity() {
+  const cases = await getMyCases().catch(() => []);
+  const notifications = await getNotifications();
+  return { cases, notifications };
 }

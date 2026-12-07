@@ -4,17 +4,48 @@ import {
   CheckCheck,
   Clock3,
   MessageCircle,
+  AlertTriangle,
+  ClipboardCheck,
+  Briefcase,
   ShieldCheck,
 } from "lucide-react";
 
 import { useNotifications } from "../context/notificationContext";
+import { useAuth } from "../context/authContext";
 import { statusTimestamp } from "../services/casePresentation";
 
-function NotificationCard({ notification, unread, onMarkRead }) {
+function NotificationCard({
+  notification,
+  unread,
+  onMarkRead,
+  onDelete,
+  role,
+}) {
+  const target =
+    role === "student"
+      ? notification.caseId
+        ? `/cases/${notification.caseId}`
+        : "/dashboard/student"
+      : role === "department_staff"
+        ? "/dashboard/department"
+        : role === "coordinator"
+          ? "/dashboard/coordinator"
+          : "/dashboard/admin";
+
   return (
     <article className={`notification-card${unread ? " is-unread" : ""}`}>
       <div className="notification-icon">
-        <Clock3 size={20} aria-hidden="true" />
+        {notification.type === "new_message" ? (
+          <MessageCircle size={20} aria-hidden="true" />
+        ) : notification.type?.startsWith("task") ? (
+          <ClipboardCheck size={20} aria-hidden="true" />
+        ) : notification.type === "deadline" ? (
+          <AlertTriangle size={20} aria-hidden="true" />
+        ) : notification.type?.includes("assigned") ? (
+          <Briefcase size={20} aria-hidden="true" />
+        ) : (
+          <Clock3 size={20} aria-hidden="true" />
+        )}
       </div>
       <div className="notification-content">
         <div className="notification-title-row">
@@ -38,7 +69,14 @@ function NotificationCard({ notification, unread, onMarkRead }) {
           )}
         </div>
         <div className="notification-actions">
-          <Link to={`/cases/${notification.caseId}`}>View case</Link>
+          <Link
+            to={target}
+            onClick={() => {
+              if (unread) onMarkRead(notification.id);
+            }}
+          >
+            {notification.caseId ? "View case" : "Open workspace"}
+          </Link>
           {unread && (
             <button
               type="button"
@@ -48,6 +86,13 @@ function NotificationCard({ notification, unread, onMarkRead }) {
               Mark as read
             </button>
           )}
+          <button
+            type="button"
+            className="notification-mark-read"
+            onClick={() => onDelete(notification.id)}
+          >
+            Delete
+          </button>
         </div>
       </div>
     </article>
@@ -55,6 +100,7 @@ function NotificationCard({ notification, unread, onMarkRead }) {
 }
 
 export default function Notifications() {
+  const { user } = useAuth();
   const {
     items,
     unreadCount,
@@ -64,6 +110,7 @@ export default function Notifications() {
     refresh,
     markAsRead,
     markAllAsRead,
+    removeNotification,
     isRead,
   } = useNotifications();
 
@@ -93,12 +140,12 @@ export default function Notifications() {
             <h2>Case activity</h2>
             <p>
               {loading
-                ? "Loading case updates..."
+                ? "Loading notifications..."
                 : error
-                  ? "Case updates could not be loaded."
+                  ? "Notifications could not be loaded."
                   : unreadCount
-                    ? `${unreadCount} unread in this browser`
-                    : "No unread updates in this browser."}
+                    ? `${unreadCount} unread`
+                    : "No unread notifications."}
             </p>
           </div>
           <div className="notification-toolbar-actions">
@@ -142,6 +189,8 @@ export default function Notifications() {
                 notification={notification}
                 unread={!isRead(notification.id)}
                 onMarkRead={markAsRead}
+                onDelete={removeNotification}
+                role={user?.role}
               />
             ))
           ) : (
@@ -155,9 +204,8 @@ export default function Notifications() {
 
         <p className="notification-capability-note">
           <ShieldCheck size={15} aria-hidden="true" />
-          Updates come from your own case progress timeline. Read status is
-          saved in this browser only. Private Department-to-Coordinator
-          messages are not available in this student feed.
+          Notifications are saved securely and delivered only to your account.
+          Private message previews never include the complete message.
         </p>
         {readStateError && (
           <p role="alert" className="field-error">

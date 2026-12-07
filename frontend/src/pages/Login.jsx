@@ -1,7 +1,7 @@
 
 import { useState } from "react";
 import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/authContext";
 
 const DASHBOARD_PATHS = {
@@ -19,6 +19,7 @@ export default function Login() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -102,14 +103,30 @@ export default function Login() {
 
           <div className="field-group" style={{ marginTop: "16px" }}>
             <label htmlFor="login-password">Password</label>
-            <input
-              id="login-password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
+            <div className="auth-password-input">
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+              <button
+                type="button"
+                className="auth-password-toggle"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((shown) => !shown)}
+              >
+                {showPassword ? <Eye size={17} /> : <EyeOff size={17} />}
+              </button>
+            </div>
+            <div style={{ marginTop: "8px", textAlign: "right" }}>
+              <Link to="/forgot-password" style={{ fontSize: "13px" }}>
+                Forgot Password?
+              </Link>
+            </div>
           </div>
 
           {error && (

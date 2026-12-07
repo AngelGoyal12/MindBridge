@@ -25,12 +25,7 @@ def get_db():
 DbSession = Annotated[Session, Depends(get_db)]
 
 
-def get_current_user(
-    request: Request,
-    db: DbSession,
-) -> User:
-    token = request.cookies.get(SESSION_COOKIE_NAME)
-
+def get_user_for_session_token(db: Session, token: str | None) -> User:
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -80,6 +75,14 @@ def get_current_user(
         )
 
     return user
+
+
+def get_current_user(
+    request: Request,
+    db: DbSession,
+) -> User:
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    return get_user_for_session_token(db, token)
 
 
 def require_roles(*allowed_roles: str) -> Callable:

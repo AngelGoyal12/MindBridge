@@ -26,6 +26,9 @@ function productionContentSecurityPolicy(apiBaseUrl) {
       )
     }
     connectSources.push(apiUrl.origin)
+    connectSources.push(
+      `${apiUrl.protocol === 'https:' ? 'wss:' : 'ws:'}//${apiUrl.host}`,
+    )
   }
 
   return [

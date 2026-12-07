@@ -153,6 +153,10 @@ def test_full_task_workflow_from_assignment_to_case_closure(
     assert [u["title"] for u in task_updates] == [
         "Support task assigned", "Support task completed",
     ]
+    student_notifications = test_client.get("/api/v1/notifications").json()
+    assert "task_completed" in {
+        item["notification_type"] for item in student_notifications
+    }
     rendered = str(student_case)
     assert "Offer the student a first session" not in rendered
     assert "Session booked for Monday" not in rendered
@@ -312,7 +316,18 @@ def test_coordinator_can_cancel_and_reopen_tasks(test_client, workflow):
     assert body["completion_note"] is None
     assert body["completed_at"] is None
 
+    _login_and_get_csrf(
+        test_client,
+        workflow["student"]["email"],
+        workflow["student"]["password"],
+    )
+    student_notifications = test_client.get("/api/v1/notifications").json()
+    assert "task_reopened" in {
+        item["notification_type"] for item in student_notifications
+    }
+
     # With the cancelled task ignored, the reopened one still blocks closure.
+    csrf = _coordinator_login(test_client)
     assert test_client.patch(
         f"/api/v1/coordinator/cases/{case_id}/status",
         json={"status": "closed", "closure_outcome": "Done."},

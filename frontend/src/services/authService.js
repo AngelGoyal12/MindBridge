@@ -25,6 +25,31 @@ export async function login(email, password) {
   return response.user;
 }
 
+export function requestPasswordReset(email) {
+  return apiRequest("/api/v1/auth/password-reset/request", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function validatePasswordResetToken(token) {
+  return apiRequest("/api/v1/auth/password-reset/validate", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+}
+
+export function confirmPasswordReset(token, password, confirmPassword) {
+  return apiRequest("/api/v1/auth/password-reset/confirm", {
+    method: "POST",
+    body: JSON.stringify({
+      token,
+      password,
+      confirm_password: confirmPassword,
+    }),
+  });
+}
+
 export function registerStudent({
   name,
   email,

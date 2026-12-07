@@ -1,5 +1,6 @@
 
 import hashlib
+import asyncio
 import json
 import logging
 import os
@@ -84,6 +85,7 @@ from auth.sessions import (
     revoke_session,
     clear_session_cookie,
 )
+from auth.password_reset import router as password_reset_router
 from auth.roles import Role
 from auth.dependencies import (
     get_db,
@@ -92,6 +94,13 @@ from auth.dependencies import (
     require_csrf_token,
     SESSION_COOKIE_NAME,
 )
+from notifications import (
+    commit_and_deliver_notifications,
+    create_notification,
+    deadline_reminder_loop,
+    notify_department_staff,
+    router as notifications_router,
+)
 
 
 app = FastAPI(
@@ -99,7 +108,32 @@ app = FastAPI(
     description="Privacy-First Student Support & Case Coordination",
     version="1.0.0",
 )
+app.include_router(notifications_router)
+app.include_router(password_reset_router)
 logger = logging.getLogger(__name__)
+
+
+_deadline_reminder_task = None
+
+
+@app.on_event("startup")
+async def start_notification_reminders():
+    global _deadline_reminder_task
+    if os.getenv("MINDBRIDGE_TESTING") == "1":
+        return
+    _deadline_reminder_task = asyncio.create_task(deadline_reminder_loop())
+
+
+@app.on_event("shutdown")
+async def stop_notification_reminders():
+    global _deadline_reminder_task
+    if _deadline_reminder_task is not None:
+        _deadline_reminder_task.cancel()
+        try:
+            await _deadline_reminder_task
+        except asyncio.CancelledError:
+            pass
+        _deadline_reminder_task = None
 
 
 @app.exception_handler(RequestValidationError)
@@ -240,7 +274,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=list(FRONTEND_ORIGINS),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-CSRF-Token"],
 )
 
@@ -1499,7 +1533,16 @@ def create_case(
             message="Your case was submitted successfully.",
         )
     )
-    db.commit()
+    submission_notification = create_notification(
+        db,
+        current_user.id,
+        "Complaint submitted",
+        "Your complaint was submitted successfully.",
+        "case_submitted",
+        new_case.id,
+        commit=False,
+    )
+    commit_and_deliver_notifications(db, [submission_notification])
     db.refresh(new_case)
 
     return student_case_to_dict(db, new_case, current_user)
@@ -1683,7 +1726,31 @@ def assign_case(
                     message="A Coordinator has been assigned to your case.",
                 )
             )
-            db.commit()
+            pending_notifications = []
+            pending_notifications.append(
+                create_notification(
+                    db,
+                    coordinator.id,
+                    "New case assigned",
+                    "A case has been assigned to you for review.",
+                    "case_assigned",
+                    case.id,
+                    commit=False,
+                )
+            )
+            if case.student_id is not None:
+                pending_notifications.append(
+                    create_notification(
+                        db,
+                        case.student_id,
+                        "Case assigned",
+                        "Your case has been assigned to a coordinator.",
+                        "case_assigned",
+                        case.id,
+                        commit=False,
+                    )
+                )
+            commit_and_deliver_notifications(db, pending_notifications)
         db.refresh(case)
         return {
             "message": "Case assigned and coordinator notified.",
@@ -1839,7 +1906,30 @@ def accept_coordinator_invitation(
             message="A Coordinator has been assigned to your case.",
         )
     )
-    db.commit()
+    pending_notifications = [
+        create_notification(
+            db,
+            coordinator.id,
+            "New case assigned",
+            "A case has been assigned to you for review.",
+            "case_assigned",
+            case.id,
+            commit=False,
+        )
+    ]
+    if case.student_id is not None:
+        pending_notifications.append(
+            create_notification(
+                db,
+                case.student_id,
+                "Case assigned",
+                "Your case has been assigned to a coordinator.",
+                "case_assigned",
+                case.id,
+                commit=False,
+            )
+        )
+    commit_and_deliver_notifications(db, pending_notifications)
 
     try:
         base_url = frontend_base_url()
@@ -1926,7 +2016,29 @@ def assign_case_department(
                 ),
             )
         )
-    db.commit()
+        pending_notifications = notify_department_staff(
+            db,
+            canonical_department,
+            case.id,
+            "New case assignment",
+            "A case was assigned to your department.",
+            "case_assigned",
+        )
+        if case.student_id is not None:
+            pending_notifications.append(
+                create_notification(
+                    db,
+                    case.student_id,
+                    "Department assigned",
+                    "Your case has been assigned to a department.",
+                    "case_assigned",
+                    case.id,
+                    commit=False,
+                )
+            )
+        commit_and_deliver_notifications(db, pending_notifications)
+    else:
+        db.commit()
     db.refresh(case)
 
     serialized_case = (
@@ -2117,6 +2229,7 @@ def update_assigned_case_status(
             )
 
     if case.status != payload.status:
+        previous_status = case.status
         case.status = payload.status
         if payload.status == "closed":
             update_type = "closure"
@@ -2138,7 +2251,25 @@ def update_assigned_case_status(
                 message=message,
             )
         )
-    db.commit()
+        if case.student_id is not None:
+            status_notification = create_notification(
+                db,
+                case.student_id,
+                "Case status updated",
+                (
+                    f"Status changed from "
+                    f"{previous_status.replace('_', ' ')} to "
+                    f"{payload.status.replace('_', ' ')}."
+                ),
+                "case_status",
+                case.id,
+                commit=False,
+            )
+            commit_and_deliver_notifications(db, [status_notification])
+        else:
+            db.commit()
+    else:
+        db.commit()
     db.refresh(case)
 
     return {
@@ -2176,7 +2307,20 @@ def create_coordinator_progress_update(
         message=payload.message.strip(),
     )
     db.add(update)
-    db.commit()
+    pending_notifications = []
+    if case.student_id is not None:
+        pending_notifications.append(
+            create_notification(
+                db,
+                case.student_id,
+                "New case follow-up",
+                "A coordinator posted a new update for your case.",
+                "case_follow_up",
+                case.id,
+                commit=False,
+            )
+        )
+    commit_and_deliver_notifications(db, pending_notifications)
     db.refresh(update)
     return {"update": case_progress_to_dict(update)}
 
@@ -2333,7 +2477,16 @@ def create_department_action_request(
         status="open",
     )
     db.add(action_request)
-    db.commit()
+    action_notification = create_notification(
+        db,
+        case.assigned_coordinator_id,
+        "Department sent an update",
+        "A department submitted a case update request.",
+        "new_message",
+        case.id,
+        commit=False,
+    )
+    commit_and_deliver_notifications(db, [action_notification])
     db.refresh(action_request)
     return student_case_action_request_to_dict(action_request)
 
@@ -2680,7 +2833,43 @@ def _create_task_for_case(db: Session, case, payload, actor):
         "Support task assigned",
         f"A support task was assigned to {department}.",
     )
-    return task
+    pending_notifications = []
+    if case.student_id is not None:
+        pending_notifications.append(
+            create_notification(
+                db,
+                case.student_id,
+                "Support task assigned",
+                "A support task was assigned to a department.",
+                "task_assigned",
+                case.id,
+                commit=False,
+            )
+        )
+    if payload.assigned_staff_id is not None:
+        pending_notifications.append(
+            create_notification(
+                db,
+                payload.assigned_staff_id,
+                "New support task",
+                "A support task was assigned to you.",
+                "task_assigned",
+                case.id,
+                commit=False,
+            )
+        )
+    else:
+        pending_notifications.extend(
+            notify_department_staff(
+                db,
+                department,
+                case.id,
+                "New support task",
+                "A support task was assigned to your department.",
+                "task_assigned",
+            )
+        )
+    return task, pending_notifications
 
 
 @app.post("/api/v1/coordinator/cases/{case_id}/tasks", status_code=201)
@@ -2694,8 +2883,10 @@ def create_department_task(
     _: None = Depends(require_csrf_token),
 ):
     case = _get_coordinator_case(db, case_id, current_user)
-    task = _create_task_for_case(db, case, payload, current_user)
-    db.commit()
+    task, pending_notifications = _create_task_for_case(
+        db, case, payload, current_user
+    )
+    commit_and_deliver_notifications(db, pending_notifications)
     db.refresh(task)
     return {
         "message": "Task assigned to department.",
@@ -2715,8 +2906,10 @@ def admin_create_department_task(
     case = db.query(models.Case).filter(models.Case.id == case_id).first()
     if case is None:
         raise HTTPException(status_code=404, detail="Case not found.")
-    task = _create_task_for_case(db, case, payload, current_user)
-    db.commit()
+    task, pending_notifications = _create_task_for_case(
+        db, case, payload, current_user
+    )
+    commit_and_deliver_notifications(db, pending_notifications)
     db.refresh(task)
     return {
         "message": "Task sent to department.",
@@ -2780,8 +2973,9 @@ def get_coordinator_tasks(
 
 
 
-def _apply_task_review(db: Session, task, payload, actor) -> None:
+def _apply_task_review(db: Session, task, payload, actor) -> list:
     previous = task.status
+    pending_notifications = []
 
     if payload.action == "cancel":
         if previous not in TASK_OPEN_STATUSES:
@@ -2811,8 +3005,49 @@ def _apply_task_review(db: Session, task, payload, actor) -> None:
         task.completed_at = None
         task.completed_by_user_id = None
         task.completion_note = None
+        case = (
+            db.query(models.Case)
+            .filter(models.Case.id == task.case_id)
+            .first()
+        )
+        if case is not None and case.student_id is not None:
+            pending_notifications.append(
+                create_notification(
+                    db,
+                    case.student_id,
+                    "Support task reopened",
+                    "A support task was reopened.",
+                    "task_reopened",
+                    case.id,
+                    commit=False,
+                )
+            )
+        if task.assigned_staff_id is not None:
+            pending_notifications.append(
+                create_notification(
+                    db,
+                    task.assigned_staff_id,
+                    "Support task reopened",
+                    "A support task was reopened.",
+                    "task_reopened",
+                    task.case_id,
+                    commit=False,
+                )
+            )
+        else:
+            pending_notifications.extend(
+                notify_department_staff(
+                    db,
+                    task.department,
+                    task.case_id,
+                    "Support task reopened",
+                    "A support task was reopened.",
+                    "task_reopened",
+                )
+            )
 
     _record_task_event(db, task, actor, previous, task.status, payload.note)
+    return pending_notifications
 
 
 @app.get("/api/v1/coordinator/ai-insights")
@@ -2960,8 +3195,10 @@ def review_department_task(
     _: None = Depends(require_csrf_token),
 ):
     task = _get_coordinator_task(db, task_id, current_user)
-    _apply_task_review(db, task, payload, current_user)
-    db.commit()
+    pending_notifications = _apply_task_review(
+        db, task, payload, current_user
+    )
+    commit_and_deliver_notifications(db, pending_notifications)
     db.refresh(task)
     return {
         "message": "Task updated.",
@@ -2981,8 +3218,23 @@ def assign_task_to_staff(
 ):
     """The Department Coordinator hands a task to one staff member."""
     task = _get_coordinator_task(db, task_id, current_user)
-    _set_task_assignee(db, task, payload.staff_id, current_user)
-    db.commit()
+    changed = _set_task_assignee(
+        db, task, payload.staff_id, current_user
+    )
+    pending_notifications = []
+    if changed and payload.staff_id is not None:
+        pending_notifications.append(
+            create_notification(
+                db,
+                payload.staff_id,
+                "Support task assigned",
+                "A support task was assigned to you.",
+                "task_assigned",
+                task.case_id,
+                commit=False,
+            )
+        )
+    commit_and_deliver_notifications(db, pending_notifications)
     db.refresh(task)
     return {
         "message": "Task assignment updated.",
@@ -3054,8 +3306,10 @@ def admin_review_department_task(
     _: None = Depends(require_csrf_token),
 ):
     task = _get_admin_task(db, task_id)
-    _apply_task_review(db, task, payload, current_user)
-    db.commit()
+    pending_notifications = _apply_task_review(
+        db, task, payload, current_user
+    )
+    commit_and_deliver_notifications(db, pending_notifications)
     db.refresh(task)
     return {"message": "Task updated.", "task": admin_task_to_dict(db, task)}
 
@@ -3069,8 +3323,23 @@ def admin_assign_task_to_staff(
     _: None = Depends(require_csrf_token),
 ):
     task = _get_admin_task(db, task_id)
-    _set_task_assignee(db, task, payload.staff_id, current_user)
-    db.commit()
+    changed = _set_task_assignee(
+        db, task, payload.staff_id, current_user
+    )
+    pending_notifications = []
+    if changed and payload.staff_id is not None:
+        pending_notifications.append(
+            create_notification(
+                db,
+                payload.staff_id,
+                "Support task assigned",
+                "A support task was assigned to you.",
+                "task_assigned",
+                task.case_id,
+                commit=False,
+            )
+        )
+    commit_and_deliver_notifications(db, pending_notifications)
     db.refresh(task)
     return {
         "message": "Task assignment updated.",
@@ -3208,7 +3477,24 @@ def update_department_task_status(
                 "Support task completed",
                 f"{task.department} completed a support task.",
             )
-    db.commit()
+            pending_notifications = []
+            if case.student_id is not None:
+                pending_notifications.append(
+                    create_notification(
+                        db,
+                        case.student_id,
+                        "Support task completed",
+                        "A support task was completed.",
+                        "task_completed",
+                        case.id,
+                        commit=False,
+                    )
+                )
+            commit_and_deliver_notifications(db, pending_notifications)
+        else:
+            db.commit()
+    else:
+        db.commit()
     db.refresh(task)
     return {
         "message": "Task status updated.",
@@ -3596,6 +3882,7 @@ def send_internal_message(
             raise HTTPException(status_code=404, detail="Case not found.")
 
     group_id = str(uuid.uuid4())
+    pending_notifications = []
     for recipient in recipients:
         db.add(
             models.InternalMessage(
@@ -3608,7 +3895,21 @@ def send_internal_message(
                 body=payload.body,
             )
         )
-    db.commit()
+        preview = payload.body.strip().replace("\n", " ")
+        if len(preview) > 120:
+            preview = preview[:117].rstrip() + "..."
+        pending_notifications.append(
+            create_notification(
+                db,
+                recipient.id,
+                f"New message from {current_user.name}",
+                f"{payload.subject}: {preview}",
+                "new_message",
+                payload.case_id,
+                commit=False,
+            )
+        )
+    commit_and_deliver_notifications(db, pending_notifications)
     return {
         "message": f"Message sent to {audience}.",
         "group_id": group_id,
@@ -3718,31 +4019,6 @@ def mark_message_read(
         db.commit()
         db.refresh(message)
     return {"id": message.id, "read": True, "read_at": message.read_at}
-
-
-@app.get("/api/v1/notifications")
-def get_student_notifications(
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(
-        require_roles(Role.STUDENT.value)
-    ),
-):
-    cases = (
-        db.query(models.Case)
-        .filter(models.Case.student_id == current_user.id)
-        .order_by(models.Case.created_at.desc())
-        .all()
-    )
-    return [
-        {
-            "id": f"case-submitted-{case.id}",
-            "case_id": case.id,
-            "title": case.title,
-            "status": case.status,
-            "created_at": case.created_at,
-        }
-        for case in cases
-    ]
 
 
 # Students can access their own cases only.

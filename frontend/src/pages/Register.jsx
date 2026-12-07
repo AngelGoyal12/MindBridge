@@ -373,7 +373,7 @@ export default function Register() {
                 aria-label={showPasswords ? "Hide passwords" : "Show passwords"}
                 onClick={() => setShowPasswords((shown) => !shown)}
               >
-                {showPasswords ? <EyeOff size={17} /> : <Eye size={17} />}
+                {showPasswords ? <Eye size={17} /> : <EyeOff size={17} />}
               </button>
             </div>
             <ul
@@ -436,7 +436,7 @@ export default function Register() {
                 aria-label={showPasswords ? "Hide passwords" : "Show passwords"}
                 onClick={() => setShowPasswords((shown) => !shown)}
               >
-                {showPasswords ? <EyeOff size={17} /> : <Eye size={17} />}
+                {showPasswords ? <Eye size={17} /> : <EyeOff size={17} />}
               </button>
             </div>
             {visibleError("confirmPassword") && (

@@ -259,6 +259,27 @@ Login attempts are throttled per account and per IP for a 15-minute window
 multi-worker deployments must also configure equivalent throttling at the
 trusted reverse proxy or API gateway.
 
+## Password recovery
+
+The public `POST /api/v1/auth/password-reset/request` endpoint always returns
+the same generic confirmation for registered and unregistered email addresses.
+For registered accounts, it emails a 32-byte cryptographically random token
+that expires after 30 minutes. Only its SHA-256 hash is stored in
+`password_reset_tokens`; successful use marks it consumed and revokes all of
+the user's active sessions in the same transaction as the password update.
+`POST /api/v1/auth/password-reset/validate` checks a token, and
+`POST /api/v1/auth/password-reset/confirm` changes the password after enforcing
+the existing password policy and matching the confirmation. The link carries
+the token in its URL fragment, which is not sent in the frontend HTTP request;
+the reset page removes it from the visible URL after reading it.
+
+Reset emails use the existing `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`,
+`SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `SMTP_USE_TLS` settings, and use
+`FRONTEND_URL` (or the first configured `FRONTEND_ORIGINS` value) to construct
+the reset link. Reset request, validation, and confirmation attempts are
+throttled per client IP in-process; multi-worker deployments should also apply
+equivalent limits at the trusted reverse proxy or API gateway.
+
 Every case remains linked to its student account internally. At submission the
 student chooses Anonymous (the default), Restricted (individual name, email,
 phone, and available student-department fields), or Full disclosure. The

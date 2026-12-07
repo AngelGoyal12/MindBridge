@@ -11,6 +11,10 @@ from fastapi.testclient import TestClient
 # never resolve credentials from .env or point at MySQL during test collection.
 os.environ["MINDBRIDGE_TESTING"] = "1"
 os.environ["APP_ENV"] = "test"
+os.environ["FRONTEND_ORIGINS"] = (
+    "http://localhost:5173,http://127.0.0.1:5173"
+)
+os.environ["FRONTEND_URL"] = "http://localhost:5173"
 os.environ["COLLEGE_EMAIL_DOMAINS"] = "college.example.edu.in"
 os.environ["OTP_HASH_SECRET"] = "test-only-secret-not-for-deployment-0000000000000000"
 os.environ["SMTP_HOST"] = "smtp.test.invalid"
@@ -22,6 +26,7 @@ os.environ["SMTP_PASSWORD"] = ""
 
 from database import Base
 from auth.dependencies import get_db
+from auth.password_reset import reset_rate_limits
 from main import app, reset_login_attempts
 import models
 
@@ -29,6 +34,7 @@ import models
 @pytest.fixture
 def test_client():
     reset_login_attempts()
+    reset_rate_limits()
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -59,6 +65,7 @@ def test_client():
         app.dependency_overrides.clear()
         app.dependency_overrides.update(previous_overrides)
         reset_login_attempts()
+        reset_rate_limits()
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
 
