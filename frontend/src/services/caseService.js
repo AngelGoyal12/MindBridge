@@ -108,10 +108,20 @@ export function decideCoordinatorActionRequest(requestId, status) {
   );
 }
 
-export function getAdminCases() {
-  return apiRequest("/api/v1/admin/cases");
+export function getAdminCases(spamFilter = "all") {
+  return apiRequest(
+    `/api/v1/admin/cases?spam_filter=${encodeURIComponent(spamFilter)}`
+  );
 }
 
+export function markCaseAsGenuine(caseId) {
+  return apiRequest(
+    `/api/v1/admin/cases/${encodeURIComponent(caseId)}/spam-review`,
+    {
+      method: "PATCH",
+    },
+  );
+}
 export function getCoordinators() {
   return apiRequest("/api/v1/admin/coordinators");
 }

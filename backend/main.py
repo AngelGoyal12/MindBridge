@@ -18,6 +18,7 @@ from ai_service.groq_service import (
 )
 
 from ai_service.similar_cases import find_similar_cases
+from ai_service.case_intelligence import analyze_case
 import joblib
 from pathlib import Path
 
@@ -33,6 +34,11 @@ VECTORIZER_PATH = BASE_DIR / "ai_service" / "models" / "tfidf_vectorizer.joblib"
 
 ai_model = joblib.load(MODEL_PATH)
 ai_vectorizer = joblib.load(VECTORIZER_PATH)
+
+
+print("AI MODEL CLASSES:", ai_model.classes_)
+print("AI MODEL TYPE:", type(ai_model))
+print("VECTORIZER FEATURES:", len(ai_vectorizer.get_feature_names_out()))
 
 from fastapi import (
     FastAPI,
@@ -930,6 +936,10 @@ def admin_case_to_dict(db: Session, case, coordinator_email=None):
         "assigned_coordinator_id": case.assigned_coordinator_id,
         "assigned_coordinator_email": coordinator_email,
         "department": case.department,
+        "is_spam": case.is_spam,
+        "spam_confidence": case.spam_confidence,
+        "routing_status": case.routing_status,
+        "ai_review_reason": case.ai_review_reason,
     }
 
 
@@ -1511,14 +1521,35 @@ def create_case(
     current_user: models.User = Depends(require_roles(Role.STUDENT.value)),
     _: None = Depends(require_csrf_token),
 ):
+
+    ai_result = analyze_case(
+    title=case.title,
+    description=case.description,
+    submitted_category=case.category,
+    model=ai_model,
+    vectorizer=ai_vectorizer,
+    provisioned_departments=get_provisioned_departments(db),
+    )
+
     new_case = models.Case(
         student_id=current_user.id,
         category=case.category,
+        ai_predicted_category=ai_result["ai_category"],
+        ai_recommended_department=ai_result["recommended_department"],
         title=case.title,
         description=case.description,
         status="submitted",
         identity_mode=case.identity_mode,
+
+        # AI-generated fields
+        priority=ai_result["priority"],
+        is_spam=ai_result["is_spam"],
+        spam_confidence=ai_result["spam_confidence"],
+        ai_confidence=ai_result["ai_confidence"],
+        routing_status=ai_result["routing_status"],
+        ai_review_reason=ai_result["ai_review_reason"],
     )
+    
     db.add(new_case)
     db.flush()
     if case.department_consent_level == "restricted":
@@ -2128,11 +2159,20 @@ def get_authorized_departments(
 def get_admin_cases(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
+    spam_filter: str = Query(default="all", pattern="^(all|spam|genuine)$"),
     db: Session = Depends(get_db),
     _: models.User = Depends(require_roles(Role.ADMIN.value)),
 ):
+    query = db.query(models.Case)
+
+    if spam_filter == "spam":
+        query = query.filter(models.Case.is_spam.is_(True))
+
+    elif spam_filter == "genuine":
+        query = query.filter(models.Case.is_spam.is_(False))
+
     cases = (
-        db.query(models.Case)
+        query
         .order_by(models.Case.created_at.desc())
         .offset(skip)
         .limit(limit)
@@ -2160,6 +2200,61 @@ def get_admin_cases(
         )
         for case in cases
     ]
+
+
+@app.patch("/api/v1/admin/cases/{case_id}/spam-review")
+def review_case_spam(
+    case_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        require_roles(Role.ADMIN.value)
+    ),
+    _: None = Depends(require_csrf_token),
+):
+    case = (
+        db.query(models.Case)
+        .filter(models.Case.id == case_id)
+        .first()
+    )
+
+    if case is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Case not found.",
+        )
+
+    if not case.is_spam:
+        raise HTTPException(
+            status_code=409,
+            detail="This case is not marked as spam.",
+        )
+
+    case.is_spam = False
+    case.routing_status = "pending_review"
+    case.ai_review_reason = (
+        f"{case.ai_review_reason or ''}; "
+        "Admin reviewed and marked as genuine."
+    ).strip("; ")
+
+    db.add(
+        models.CaseProgressUpdate(
+            case_id=case.id,
+            author_user_id=current_user.id,
+            update_type="review",
+            title="Spam review completed",
+            message="Admin reviewed this case and marked it as genuine.",
+        )
+    )
+
+    db.commit()
+    db.refresh(case)
+
+    return {
+        "message": "Case marked as genuine successfully.",
+        "case_id": case.id,
+        "is_spam": case.is_spam,
+        "routing_status": case.routing_status,
+    }
 
 
 @app.get("/api/v1/admin/coordinators")

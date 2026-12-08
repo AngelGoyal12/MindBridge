@@ -6531,3 +6531,31 @@ html {
     gap: 9px;
   }
 }
+
+
+.spam-filter-controls {
+  margin: 20px 0;
+}
+
+.spam-filter-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.spam-filter-active {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.spam-review-panel {
+  margin: 20px 0;
+  padding: 18px;
+  border: 1px solid #d69b45;
+  border-radius: 12px;
+}
+
+.spam-review-panel h3 {
+  margin: 8px 0;
+}
