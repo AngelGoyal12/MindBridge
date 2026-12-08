@@ -535,3 +535,55 @@ class InternalMessage(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class VideoMeeting(Base):
+    __tablename__ = "video_meetings"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    case_id = Column(
+        Integer,
+        ForeignKey("cases.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    student_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    created_by_user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    room_name = Column(
+        String(120),
+        nullable=False,
+        unique=True,
+    )
+
+    scheduled_at = Column(DateTime(timezone=True), nullable=False)
+
+    duration_minutes = Column(Integer, nullable=False, default=30)
+
+    status = Column(
+        String(20),
+        nullable=False,
+        default="scheduled",
+        server_default="scheduled",
+    )
+
+    student_consented_at = Column(DateTime(timezone=True), nullable=True)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )

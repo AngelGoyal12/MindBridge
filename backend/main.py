@@ -112,7 +112,7 @@ from notifications import (
     notify_department_staff,
     router as notifications_router,
 )
-
+from video_consultation import router as video_consultation_router
 
 app = FastAPI(
     title="MindBridge API",
@@ -126,7 +126,7 @@ def startup_rag():
     
 app.include_router(notifications_router)
 app.include_router(password_reset_router)
-
+app.include_router(video_consultation_router)
 
 from pydantic import BaseModel, Field
 

@@ -1,7 +1,7 @@
 // import CoordinatorAIInsights from "../components/CoordinatorAIInsights";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import CoordinatorCaseActionPlan from "../components/CoordinatorCaseActionPlan";
-
+import { NavLink } from "react-router-dom";
 import CaseTaskManager from "../components/CaseTaskManager";
 import DepartmentTaskDashboard from "../components/DepartmentTaskDashboard";
 import MessageCenter from "../components/MessageCenter";
@@ -84,54 +84,54 @@ function CaseRows({
   }, [cases]);
 
   const selectedCase = useMemo(
-  () => cases.find((item) => item.id === selectedCaseId) || cases[0],
-  [cases, selectedCaseId]
-);
+    () => cases.find((item) => item.id === selectedCaseId) || cases[0],
+    [cases, selectedCaseId]
+  );
 
-const selectedCaseTasks = useMemo(
-  () => tasks.filter((task) => task.case_id === selectedCase?.id),
-  [tasks, selectedCase?.id]
-);
+  const selectedCaseTasks = useMemo(
+    () => tasks.filter((task) => task.case_id === selectedCase?.id),
+    [tasks, selectedCase?.id]
+  );
   const caseItem = selectedCase;
 
   useEffect(() => {
-  if (role !== "coordinator" || !selectedCase?.id) {
-    setSimilarCases([]);
-    return;
-  }
+    if (role !== "coordinator" || !selectedCase?.id) {
+      setSimilarCases([]);
+      return;
+    }
 
-  let isActive = true;
+    let isActive = true;
 
-  async function loadSimilarCases() {
-    try {
-      setSimilarLoading(true);
-      setSimilarError("");
+    async function loadSimilarCases() {
+      try {
+        setSimilarLoading(true);
+        setSimilarError("");
 
-      const response = await getSimilarCases(selectedCase.id);
+        const response = await getSimilarCases(selectedCase.id);
 
-      if (isActive) {
-        setSimilarCases(response.similar_cases || []);
-      }
-    } catch (err) {
-      if (isActive) {
-        setSimilarError(
-          err.message || "Unable to load similar cases."
-        );
-        setSimilarCases([]);
-      }
-    } finally {
-      if (isActive) {
-        setSimilarLoading(false);
+        if (isActive) {
+          setSimilarCases(response.similar_cases || []);
+        }
+      } catch (err) {
+        if (isActive) {
+          setSimilarError(
+            err.message || "Unable to load similar cases."
+          );
+          setSimilarCases([]);
+        }
+      } finally {
+        if (isActive) {
+          setSimilarLoading(false);
+        }
       }
     }
-  }
 
-  loadSimilarCases();
+    loadSimilarCases();
 
-  return () => {
-    isActive = false;
-  };
-}, [role, selectedCase?.id]);
+    return () => {
+      isActive = false;
+    };
+  }, [role, selectedCase?.id]);
 
   async function saveCoordinator(caseItem) {
     if (assignmentLoading[caseItem.id]) return;
@@ -420,41 +420,41 @@ const selectedCaseTasks = useMemo(
   }
 
   async function handleSpamReview(caseItem) {
-  if (spamReviewLoading[caseItem.id]) return;
+    if (spamReviewLoading[caseItem.id]) return;
 
-  const confirmed = window.confirm(
-    `Mark case ${caseItem.id} as genuine? It will be moved back to pending review.`
-  );
-
-  if (!confirmed) return;
-
-  try {
-    setError("");
-    setMessage("");
-
-    setSpamReviewLoading((current) => ({
-      ...current,
-      [caseItem.id]: true,
-    }));
-
-    await markCaseAsGenuine(caseItem.id);
-
-    setMessage(
-      `Case ${caseItem.id} marked as genuine and moved to pending review.`
+    const confirmed = window.confirm(
+      `Mark case ${caseItem.id} as genuine? It will be moved back to pending review.`
     );
 
-    await onSpamReview();
-  } catch (err) {
-    setError(
-      err.message || "Could not complete the spam review."
-    );
-  } finally {
-    setSpamReviewLoading((current) => ({
-      ...current,
-      [caseItem.id]: false,
-    }));
+    if (!confirmed) return;
+
+    try {
+      setError("");
+      setMessage("");
+
+      setSpamReviewLoading((current) => ({
+        ...current,
+        [caseItem.id]: true,
+      }));
+
+      await markCaseAsGenuine(caseItem.id);
+
+      setMessage(
+        `Case ${caseItem.id} marked as genuine and moved to pending review.`
+      );
+
+      await onSpamReview();
+    } catch (err) {
+      setError(
+        err.message || "Could not complete the spam review."
+      );
+    } finally {
+      setSpamReviewLoading((current) => ({
+        ...current,
+        [caseItem.id]: false,
+      }));
+    }
   }
-}
 
   if (!cases.length) {
     return (
@@ -484,11 +484,10 @@ const selectedCaseTasks = useMemo(
             <button
               type="button"
               key={item.id}
-              className={`case-list-item ${
-                selectedCaseId === item.id
+              className={`case-list-item ${selectedCaseId === item.id
                   ? "case-list-item-active"
                   : ""
-              }`}
+                }`}
               onClick={() => setSelectedCaseId(item.id)}
             >
               <div className="case-list-item-top">
@@ -573,11 +572,10 @@ const selectedCaseTasks = useMemo(
                 </div>
 
                 <span
-                  className={`routing-indicator ${
-                    caseItem.department
+                  className={`routing-indicator ${caseItem.department
                       ? "routing-assigned"
                       : "routing-pending"
-                  }`}
+                    }`}
                 >
                   {caseItem.department
                     ? "Department assigned"
@@ -604,11 +602,10 @@ const selectedCaseTasks = useMemo(
 
                   {caseItem.department_consent?.level ===
                     "restricted" &&
-                    ` — fields selected: ${
-                      (
-                        caseItem.department_consent.fields ||
-                        []
-                      ).join(", ") || "none"
+                    ` — fields selected: ${(
+                      caseItem.department_consent.fields ||
+                      []
+                    ).join(", ") || "none"
                     }`}
                 </p>
 
@@ -1049,11 +1046,10 @@ const selectedCaseTasks = useMemo(
 
                   {caseItem.department_consent?.level ===
                     "restricted" &&
-                    ` — fields shared: ${
-                      (
-                        caseItem.department_consent.fields ||
-                        []
-                      ).join(", ") || "none"
+                    ` — fields shared: ${(
+                      caseItem.department_consent.fields ||
+                      []
+                    ).join(", ") || "none"
                     }`}
                 </p>
 
@@ -1186,9 +1182,9 @@ function CoordinatorActionRequests({
 }) {
 
   const caseById = useMemo(
-  () => new Map(cases.map((item) => [item.id, item])),
-  [cases]
-);
+    () => new Map(cases.map((item) => [item.id, item])),
+    [cases]
+  );
 
   if (!requests.length) {
     return <p>No department updates or action requests.</p>;
@@ -1354,7 +1350,7 @@ export default function RoleDashboard() {
         if (!cancelled) {
           const valueOf = (index) =>
             settled[index].status === "fulfilled" &&
-            Array.isArray(settled[index].value)
+              Array.isArray(settled[index].value)
               ? settled[index].value
               : [];
 
@@ -1393,17 +1389,17 @@ export default function RoleDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [role, reloadKey,spamFilter]);
+  }, [role, reloadKey, spamFilter]);
 
   const updateCase = useCallback((updatedCase) => {
-  setCases((current) =>
-    current.map((item) =>
-      item.id === updatedCase.id
-        ? { ...item, ...updatedCase }
-        : item
-    )
-  );
-}, []);
+    setCases((current) =>
+      current.map((item) =>
+        item.id === updatedCase.id
+          ? { ...item, ...updatedCase }
+          : item
+      )
+    );
+  }, []);
 
   const refreshSpamCases = useCallback(async () => {
     const updatedCases = await getAdminCases(spamFilter);
@@ -1411,14 +1407,14 @@ export default function RoleDashboard() {
   }, [spamFilter]);
 
   const saveTask = useCallback((savedTask) => {
-  setTasks((current) =>
-    current.some((item) => item.id === savedTask.id)
-      ? current.map((item) =>
+    setTasks((current) =>
+      current.some((item) => item.id === savedTask.id)
+        ? current.map((item) =>
           item.id === savedTask.id ? savedTask : item
         )
-      : [savedTask, ...current]
-  );
-}, []);
+        : [savedTask, ...current]
+    );
+  }, []);
 
   async function decideActionRequest(requestId, status) {
     if (requestLoading[requestId]) return;
@@ -1454,7 +1450,7 @@ export default function RoleDashboard() {
     } catch (err) {
       setRequestError(
         err.message ||
-          "Could not update the department request."
+        "Could not update the department request."
       );
     } finally {
       setRequestLoading((current) => ({
@@ -1489,6 +1485,23 @@ export default function RoleDashboard() {
           </p>
         </div>
       </section>
+
+      {role === "department_staff" && (
+        <section className="dashboard-action-row">
+          <div>
+            <span className="section-overline">VIDEO CONSULTATION</span>
+            <h2>Connect with students remotely.</h2>
+            <p>
+              Schedule consultations, manage invitations, and join
+              approved video sessions.
+            </p>
+          </div>
+
+          <NavLink to="/video-consultation" className="button-primary">
+            Open consultations
+          </NavLink>
+        </section>
+      )}
 
       <section className="role-workspace-panel">
         {loading ? (
@@ -1564,13 +1577,13 @@ export default function RoleDashboard() {
                 tasks={tasks}
               />
             )}
-              {role === "coordinator" && (
-                <CoordinatorAnalyticsOverview
-                  cases={cases}
-                  tasks={tasks}
-                  requests={actionRequests}
-                />
-              )}
+            {role === "coordinator" && (
+              <CoordinatorAnalyticsOverview
+                cases={cases}
+                tasks={tasks}
+                requests={actionRequests}
+              />
+            )}
 
             {role === "department_staff" && (
               <DepartmentTaskDashboard
@@ -1594,34 +1607,34 @@ export default function RoleDashboard() {
 
 
             {role === "admin" && (
-  <div className="spam-filter-controls">
-    <span className="section-overline">
-      FILTER CASES
-    </span>
+              <div className="spam-filter-controls">
+                <span className="section-overline">
+                  FILTER CASES
+                </span>
 
-    <div className="spam-filter-buttons">
-      {[
-        { value: "all", label: "All Cases" },
-        { value: "spam", label: "Spam" },
-        { value: "genuine", label: "Genuine" },
-      ].map((filter) => (
-        <button
-          key={filter.value}
-          type="button"
-          className={
-            spamFilter === filter.value
-              ? "secondary-button spam-filter-active"
-              : "secondary-button"
-          }
-          aria-pressed={spamFilter === filter.value}
-          onClick={() => setSpamFilter(filter.value)}
-        >
-          {filter.label}
-        </button>
-      ))}
-    </div>
-  </div>
-)}
+                <div className="spam-filter-buttons">
+                  {[
+                    { value: "all", label: "All Cases" },
+                    { value: "spam", label: "Spam" },
+                    { value: "genuine", label: "Genuine" },
+                  ].map((filter) => (
+                    <button
+                      key={filter.value}
+                      type="button"
+                      className={
+                        spamFilter === filter.value
+                          ? "secondary-button spam-filter-active"
+                          : "secondary-button"
+                      }
+                      aria-pressed={spamFilter === filter.value}
+                      onClick={() => setSpamFilter(filter.value)}
+                    >
+                      {filter.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <h2>
               {role === "department_staff"

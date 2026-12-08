@@ -1,67 +1,394 @@
 
 .video-meeting-page {
-  min-height: 100vh;
-  background: #101827;
-  color: white;
-  padding: 20px;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 500px;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  overflow: hidden;
+  background: #0c1220;
+  color: #f8fafc;
+  font-family: inherit;
 }
 
 .video-meeting-header {
+  min-height: 76px;
+  padding: 12px 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  background: #111a2b;
 }
 
-.video-meeting-header h2 {
-  margin: 0 0 6px;
-  font-size: 22px;
+.vm-brand,
+.vm-header-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 
-.video-meeting-header p {
+.vm-brand-icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #7787f5, #5365cf);
+  color: white;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.vm-brand h2 {
   margin: 0;
-  color: #aab5c5;
-  font-size: 14px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.vm-brand p {
+  margin: 4px 0 0;
+  color: #9ba9bd;
+  font-size: 12px;
+}
+
+.vm-live-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #a7f3d0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.vm-live-indicator span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.5);
 }
 
 .leave-meeting-btn {
-  padding: 11px 18px;
-  border: none;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid rgba(248, 113, 113, 0.3);
   border-radius: 8px;
+  background: rgba(220, 69, 69, 0.13);
+  color: #fca5a5;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.leave-meeting-btn:hover {
   background: #dc4545;
+  color: white;
+}
+
+.vm-session-info {
+  min-height: 76px;
+  padding: 12px 28px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.vm-session-info h1 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.vm-session-info p {
+  margin: 5px 0 0;
+  color: #9ba9bd;
+  font-size: 12px;
+}
+
+.vm-participant-status {
+  color: #a5b4fc;
+  font-size: 12px;
+  text-align: right;
+}
+
+.jitsi-container {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: calc(100% - 40px);
+  margin: 0 20px 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  background: #151e2e;
+}
+
+.jitsi-container > div {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.jitsi-container iframe {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  border: 0 !important;
+}
+
+.vm-footer {
+  min-height: 36px;
+  padding: 8px 28px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #718096;
+  font-size: 10px;
+}
+
+.vm-error {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  background: #0c1220;
+  color: white;
+  text-align: center;
+}
+
+.vm-error p {
+  color: #9ba9bd;
+}
+
+.vm-error button {
+  padding: 11px 20px;
+  border: 0;
+  border-radius: 8px;
+  background: #6475e8;
   color: white;
   cursor: pointer;
 }
 
-.leave-meeting-btn:hover {
-  background: #bd3030;
-}
-
-.jitsi-container {
-  flex: 1;
-  min-height: 600px;
-  overflow: hidden;
-  border-radius: 12px;
-  background: #202b3b;
-}
-
-@media (max-width: 600px) {
-  .video-meeting-page {
-    padding: 12px;
-  }
-
+@media (max-width: 650px) {
   .video-meeting-header {
-    align-items: flex-start;
+    min-height: 66px;
+    padding: 10px 14px;
   }
 
-  .video-meeting-header h2 {
-    font-size: 17px;
+  .vm-brand-icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .vm-brand h2 {
+    font-size: 14px;
+  }
+
+  .vm-header-right {
+    gap: 9px;
+  }
+
+  .vm-live-indicator {
+    display: none;
+  }
+
+  .leave-meeting-btn {
+    padding: 0 11px;
+    font-size: 11px;
+  }
+
+  .vm-session-info {
+    min-height: 68px;
+    padding: 10px 16px;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .vm-participant-status {
+    text-align: left;
   }
 
   .jitsi-container {
-    min-height: 500px;
+    width: calc(100% - 16px);
+    margin: 0 8px 8px;
+    border-radius: 9px;
   }
+
+  .vm-footer {
+    padding: 7px 12px;
+    font-size: 9px;
+  }
+}
+
+
+/* MindBridge theme — Video meeting */
+
+.video-meeting-page {
+  background: var(--color-background);
+  color: var(--color-text);
+}
+
+.video-meeting-header {
+  background: var(--color-paper);
+  border-bottom: 1px solid var(--color-border);
+  padding-inline: clamp(16px, 4vw, 40px);
+}
+
+.vm-brand-icon {
+  background: var(--color-green);
+  border-radius: 10px;
+}
+
+.vm-brand p,
+.vm-session-info p {
+  color: var(--color-muted);
+}
+
+.vm-live-indicator {
+  color: var(--color-green);
+}
+
+.vm-live-indicator span {
+  background: var(--color-green);
+  box-shadow: none;
+}
+
+.leave-meeting-btn {
+  border: 1px solid var(--color-border);
+  background: var(--color-paper);
+  color: var(--color-text);
+  border-radius: 8px;
+}
+
+.leave-meeting-btn:hover {
+  background: var(--color-green-soft);
+  color: var(--color-green);
+  border-color: var(--color-green);
+}
+
+.vm-session-info {
+  padding-inline: clamp(16px, 4vw, 40px);
+}
+
+.vm-session-info h1 {
+  color: var(--color-text);
+}
+
+.vm-participant-status {
+  color: var(--color-green);
+}
+
+.jitsi-container {
+  background: #151e2e;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.vm-footer {
+  color: var(--color-muted);
+}
+
+.vm-error {
+  background: var(--color-background);
+  color: var(--color-text);
+}
+
+.vm-error p {
+  color: var(--color-muted);
+}
+
+.vm-error button {
+  background: var(--color-green);
+}
+
+@media (max-width: 650px) {
+  .video-meeting-header {
+    padding-inline: 14px;
+  }
+
+  .vm-session-info {
+    padding-inline: 16px;
+  }
+}
+
+.vm-session-timer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-paper);
+}
+
+.vm-session-timer span {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.vm-session-timer strong {
+  color: var(--color-green);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vm-expired {
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.vm-expired h2 {
+  color: var(--color-text);
+}
+
+.vm-expired p {
+  color: var(--color-muted);
+}
+
+.vm-expired button {
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-green);
+  color: white;
+  cursor: pointer;
+}
+.vm-session-timer {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 150px;
+  padding: 14px 22px;
+  background: #f0f7f5;
+  border: 1px solid #d5e8e1;
+  border-radius: 10px;
+  color: #244b40;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
+.vm-session-timer span {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vm-session-timer strong {
+  display: block;
+  font-size: 25px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }

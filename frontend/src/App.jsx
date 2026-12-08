@@ -54,6 +54,10 @@ const VerifyEmail = lazy(() => import("./pages/VerifyEmail.jsx"));
 const DepartmentPortal = lazy(() => import("./pages/DepartmentPortal.jsx"));
 const CoordinatorInvitation = lazy(() => import("./pages/CoordinatorInvitation.jsx"));
 
+const VideoConsultationWorkspace = lazy(
+  () => import("./pages/VideoConsultationWorkspace.jsx")
+);
+
 const DASHBOARD_PATHS = {
   student: '/dashboard/student',
   coordinator: '/dashboard/coordinator',
@@ -799,21 +803,34 @@ function DashboardPlaceholder() {
 
 
       <section className="dashboard-action-row">
-  <div>
-    <span className="section-overline">AI UNIVERSITY ASSISTANT</span>
-    <h2>Have a question?</h2>
-    <p>
-      Ask MindBridge AI about hostel rules, university policies
-      and student guidelines.
-    </p>
-  </div>
+        <div>
+          <span className="section-overline">AI UNIVERSITY ASSISTANT</span>
+          <h2>Have a question?</h2>
+          <p>
+            Ask MindBridge AI about hostel rules, university policies
+            and student guidelines.
+          </p>
+        </div>
 
-  <NavLink to="/chatbot" className="button-primary">
-    Chat with AI <ArrowUpRight size={18} />
-  </NavLink>
-</section>
+        <NavLink to="/chatbot" className="button-primary">
+          Chat with AI <ArrowUpRight size={18} />
+        </NavLink>
+      </section>
 
-      
+      <section className="dashboard-action-row">
+        <div>
+          <span className="section-overline">VIDEO CONSULTATION</span>
+          <h2>Connect with your support team.</h2>
+          <p>
+            View consultation invitations, give consent, and join video sessions.
+          </p>
+        </div>
+
+        <NavLink to="/video-consultation" className="button-primary">
+          Open consultations
+          <ArrowUpRight size={18} />
+        </NavLink>
+      </section>
 
       <section className="dashboard-overview reveal is-visible">
         <div className="dashboard-section-heading">
@@ -1094,6 +1111,14 @@ export default function App() {
                 }
               />
               <Route
+                path="/video-consultation"
+                element={
+                  <ProtectedRoute roles={["student", "department_staff"]}>
+                    <VideoConsultationWorkspace />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="/submit"
                 element={
                   <ProtectedRoute roles={['student']}>
@@ -1179,18 +1204,18 @@ export default function App() {
                   />
                 }
               />
-            
 
-            <Route
-  path="/chatbot"
-  element={
-    <ProtectedRoute roles={['student']}>
-      <Chatbot />
-    </ProtectedRoute>
-  }
-/>
 
-</Routes>
+              <Route
+                path="/chatbot"
+                element={
+                  <ProtectedRoute roles={['student']}>
+                    <Chatbot />
+                  </ProtectedRoute>
+                }
+              />
+
+            </Routes>
           </div>
 
           <SiteFooter />
