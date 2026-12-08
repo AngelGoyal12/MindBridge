@@ -25,69 +25,69 @@ export default function CoordinatorAIInsights() {
     fetchInsights();
   }, []);
 
-  return (
-    <section className="coordinator-ai-insights">
-      <div className="coordinator-ai-header">
-        <div>
-          <h2>AI-Powered Coordinator Insights</h2>
-          <p>
-            Evidence-based insights generated from anonymized dashboard
-            statistics.
-          </p>
-        </div>
+  // return (
+    // <section className="coordinator-ai-insights">
+    //   <div className="coordinator-ai-header">
+    //     <div>
+    //       <h2>AI-Powered Coordinator Insights</h2>
+    //       <p>
+    //         Evidence-based insights generated from anonymized dashboard
+        //     statistics.
+        //   </p>
+        // </div>
 
-        <button
-          type="button"
-          onClick={fetchInsights}
-          disabled={loading}
-        >
-          {loading ? "Generating..." : "Refresh Insights"}
-        </button>
-      </div>
+      //   <button
+      //     type="button"
+      //     onClick={fetchInsights}
+      //     disabled={loading}
+      //   >
+      //     {loading ? "Generating..." : "Refresh Insights"}
+      //   </button>
+      // </div>
 
-      {loading && (
-        <p>AI is analyzing coordinator statistics...</p>
-      )}
+    //   {loading && (
+    //     <p>AI is analyzing coordinator statistics...</p>
+    //   )}
 
-      {error && (
-        <div role="alert" className="coordinator-ai-error">
-          {error}
-        </div>
-      )}
+    //   {error && (
+    //     <div role="alert" className="coordinator-ai-error">
+    //       {error}
+    //     </div>
+    //   )}
 
-      {!loading && !error && data && (
-        <div className="coordinator-ai-content">
-          <div className="coordinator-ai-statistics">
-            <div>
-              <span>Total Cases</span>
-              <strong>{data.statistics?.total_cases ?? 0}</strong>
-            </div>
+    //   {!loading && !error && data && (
+    //     <div className="coordinator-ai-content">
+    //       <div className="coordinator-ai-statistics">
+    //         <div>
+    //           <span>Total Cases</span>
+    //           <strong>{data.statistics?.total_cases ?? 0}</strong>
+    //         </div>
 
-            <div>
-              <span>Total Tasks</span>
-              <strong>{data.statistics?.total_tasks ?? 0}</strong>
-            </div>
+    //         <div>
+    //           <span>Total Tasks</span>
+    //           <strong>{data.statistics?.total_tasks ?? 0}</strong>
+    //         </div>
 
-            <div>
-              <span>Overdue Tasks</span>
-              <strong>{data.statistics?.overdue_tasks ?? 0}</strong>
-            </div>
-          </div>
+    //         <div>
+    //           <span>Overdue Tasks</span>
+    //           <strong>{data.statistics?.overdue_tasks ?? 0}</strong>
+    //         </div>
+    //       </div>
 
-          <div className="coordinator-ai-report">
-            <h3>AI Analysis & Recommendations</h3>
+    //       <div className="coordinator-ai-report">
+    //         <h3>AI Analysis & Recommendations</h3>
 
-            <ReactMarkdown>
-                {data.insights}
-            </ReactMarkdown>
-            </div>
+    //         <ReactMarkdown>
+    //             {data.insights}
+    //         </ReactMarkdown>
+    //         </div>
         
-          <p className="coordinator-ai-disclaimer">
-            AI-generated suggestions are advisory only. Final decisions
-            remain with the coordinator.
-          </p>
-        </div>
-      )}
-    </section>
-  );
+    //       <p className="coordinator-ai-disclaimer">
+    //         AI-generated suggestions are advisory only. Final decisions
+    //         remain with the coordinator.
+    //       </p>
+    //     </div>
+    //   )}
+    // </section>
+  // );
 }

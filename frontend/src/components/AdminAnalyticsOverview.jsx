@@ -356,94 +356,94 @@ export default function AdminAnalyticsOverview({
     };
   }, [cases, tasks]);
 
-  return (
-    <section
-      className="admin-analytics"
-      aria-labelledby="admin-analytics-title"
-    >
-      <div className="admin-section-heading">
-        <div>
-          <span className="section-overline">SYSTEM OVERVIEW</span>
+  // return (
+  //   <section
+  //     className="admin-analytics"
+  //     aria-labelledby="admin-analytics-title"
+  //   >
+  //     <div className="admin-section-heading">
+  //       <div>
+  //         <span className="section-overline">SYSTEM OVERVIEW</span>
 
-          <h2 id="admin-analytics-title">
-            Support at a glance
-          </h2>
+  //         <h2 id="admin-analytics-title">
+  //           Support at a glance
+  //         </h2>
 
-          <p>
-            Operational insights from the cases and tasks
-            currently available to your account.
-          </p>
-        </div>
+  //         <p>
+  //           Operational insights from the cases and tasks
+  //           currently available to your account.
+  //         </p>
+  //       </div>
 
-        <span className="admin-data-note">
-          <Activity size={14} aria-hidden="true" />
-          Live workspace data
-        </span>
-      </div>
+  //       <span className="admin-data-note">
+  //         <Activity size={14} aria-hidden="true" />
+  //         Live workspace data
+  //       </span>
+  //     </div>
 
-      <div className="admin-metrics-grid">
-        <MetricCard
-          icon={ClipboardList}
-          label="Cases in view"
-          value={cases.length}
-          note="Records returned by the cases API"
-        />
+  //     <div className="admin-metrics-grid">
+  //       <MetricCard
+  //         icon={ClipboardList}
+  //         label="Cases in view"
+  //         value={cases.length}
+  //         note="Records returned by the cases API"
+  //       />
 
-        <MetricCard
-          icon={Layers3}
-          label="Open cases"
-          value={analytics.openCases}
-          note="Not yet resolved or closed"
-        />
+  //       <MetricCard
+  //         icon={Layers3}
+  //         label="Open cases"
+  //         value={analytics.openCases}
+  //         note="Not yet resolved or closed"
+  //       />
 
-        <MetricCard
-          icon={CheckCircle2}
-          label="Completed tasks"
-          value={analytics.completedTasks}
-          note={`Out of ${tasks.length} tasks in view`}
-        />
+  //       <MetricCard
+  //         icon={CheckCircle2}
+  //         label="Completed tasks"
+  //         value={analytics.completedTasks}
+  //         note={`Out of ${tasks.length} tasks in view`}
+  //       />
 
-        <MetricCard
-          icon={Clock3}
-          label="Overdue tasks"
-          value={analytics.overdueTasks}
-          note="Based on backend overdue flags"
-        />
-      </div>
+  //       <MetricCard
+  //         icon={Clock3}
+  //         label="Overdue tasks"
+  //         value={analytics.overdueTasks}
+  //         note="Based on backend overdue flags"
+  //       />
+  //     </div>
 
-      <div className="admin-charts-grid">
-        <DonutChart items={analytics.caseStatuses} />
+  //     <div className="admin-charts-grid">
+  //       <DonutChart items={analytics.caseStatuses} />
 
-        <SubmissionTrend items={analytics.submissionTrend} />
+  //       <SubmissionTrend items={analytics.submissionTrend} />
 
-        <HorizontalBars
-          title="Cases by department"
-          description="Cases currently assigned to each department"
-          items={analytics.departments}
-          emptyText="No department assignments are available yet."
-        />
+  //       <HorizontalBars
+  //         title="Cases by department"
+  //         description="Cases currently assigned to each department"
+  //         items={analytics.departments}
+  //         emptyText="No department assignments are available yet."
+  //       />
 
-        <HorizontalBars
-          title="Cases by category"
-          description="Most common support categories"
-          items={analytics.categories}
-          emptyText="Category data will appear when cases are available."
-        />
+  //       <HorizontalBars
+  //         title="Cases by category"
+  //         description="Most common support categories"
+  //         items={analytics.categories}
+  //         emptyText="Category data will appear when cases are available."
+  //       />
 
-        <HorizontalBars
-          title="Tasks by department"
-          description="Tasks currently associated with each department"
-          items={analytics.taskDepartments}
-          emptyText="No department task data is available yet."
-        />
-      </div>
+  //       <HorizontalBars
+  //         title="Tasks by department"
+  //         description="Tasks currently associated with each department"
+  //         items={analytics.taskDepartments}
+  //         emptyText="No department task data is available yet."
+  //       />
+  //     </div>
 
-      <p className="admin-privacy-note">
-        <span aria-hidden="true">✳</span>{" "}
-        This overview uses the redacted case and task data
-        provided to the Admin role. It does not display
-        student identity or contact details.
-      </p>
-    </section>
-  );
+  //     <p className="admin-privacy-note">
+  //       <span aria-hidden="true">✳</span>{" "}
+  //       This overview uses the redacted case and task data
+  //       provided to the Admin role. It does not display
+  //       student identity or contact details.
+  //     </p>
+  //   </section>
+  // );
 }

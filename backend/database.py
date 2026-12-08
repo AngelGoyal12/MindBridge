@@ -1,3 +1,4 @@
+
 import os
 
 from dotenv import load_dotenv
@@ -40,7 +41,18 @@ else:
         port=int(DB_PORT),
         database=DB_NAME,
     )
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+
+    CA_CERT_PATH = os.path.join(os.path.dirname(__file__), "ca.pem")
+
+    engine = create_engine(
+        DATABASE_URL,
+        pool_pre_ping=True,
+        connect_args={
+            "ssl": {
+                "ca": CA_CERT_PATH
+            }
+        },
+    )
 
 SessionLocal = sessionmaker(
     bind=engine,

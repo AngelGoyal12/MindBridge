@@ -11,5 +11,5 @@ joblib
 sentence-transformers==6.3.0
 groq
 google-genai
-
-
+pymupdf
+faiss-cpu

@@ -44,3 +44,4 @@ frontend/stash-changes.txt
 mindbridge_mysql_backup.tar.gz
 .env
 backend/.env
+main-diff.txt

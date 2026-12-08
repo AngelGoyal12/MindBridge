@@ -320,14 +320,14 @@ async function handleSubmit(event) {
 
                         <div className="field-group">
                             <label htmlFor="category">What is this about? <span>*</span></label>
-                            <button
+                            {/* <button
                                     type="button"
                                     className="secondary-button"
                                     onClick={handleAIPrediction}
                                     disabled={aiLoading}
                             >
                                     {aiLoading ? "Analysing your concern..." : "✨ Suggest category with AI"}
-                            </button>
+                            </button> */}
                             <div className="select-wrap">
                                 <select
                                     id="category"

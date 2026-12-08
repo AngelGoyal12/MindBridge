@@ -37,6 +37,7 @@ import PlaceholderPage from './components/PlaceholderPage.jsx';
 // import DepartmentPortal from './pages/DepartmentPortal.jsx';
 // import CoordinatorInvitation from './pages/CoordinatorInvitation.jsx';
 import { caseStatusLabel, normalizeCaseStatus, roleLabel } from './services/casePresentation.js';
+import Chatbot from "./components/Chatbot";
 
 const Login = lazy(() => import("./pages/Login.jsx"));
 const Register = lazy(() => import("./pages/Register.jsx"));
@@ -418,23 +419,33 @@ function SiteFooter() {
 }
 
 
+if ("scrollRestoration" in window.history) {
+  window.history.scrollRestoration = "manual";
+}
+
+
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
 
   useEffect(() => {
-    // Let the new route render before scrolling.
-    requestAnimationFrame(() => {
+    const scrollPage = () => {
       if (hash) {
         const target = document.querySelector(hash);
 
         if (target) {
-          target.scrollIntoView({ behavior: "auto", block: "start" });
+          target.scrollIntoView({ behavior: "instant" });
           return;
         }
       }
 
-      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-    });
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+
+    scrollPage();
+
+    requestAnimationFrame(scrollPage);
   }, [pathname, hash]);
 
   return null;
@@ -785,6 +796,24 @@ function DashboardPlaceholder() {
           Share a concern <ArrowUpRight size={18} />
         </NavLink>
       </section>
+
+
+      <section className="dashboard-action-row">
+  <div>
+    <span className="section-overline">AI UNIVERSITY ASSISTANT</span>
+    <h2>Have a question?</h2>
+    <p>
+      Ask MindBridge AI about hostel rules, university policies
+      and student guidelines.
+    </p>
+  </div>
+
+  <NavLink to="/chatbot" className="button-primary">
+    Chat with AI <ArrowUpRight size={18} />
+  </NavLink>
+</section>
+
+      
 
       <section className="dashboard-overview reveal is-visible">
         <div className="dashboard-section-heading">
@@ -1150,7 +1179,18 @@ export default function App() {
                   />
                 }
               />
-            </Routes>
+            
+
+            <Route
+  path="/chatbot"
+  element={
+    <ProtectedRoute roles={['student']}>
+      <Chatbot />
+    </ProtectedRoute>
+  }
+/>
+
+</Routes>
           </div>
 
           <SiteFooter />

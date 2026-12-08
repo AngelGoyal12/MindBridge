@@ -14,3 +14,11 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+
+ca.pem
+
+rag_cache/
+
+rag_documents/
+rag_cache/

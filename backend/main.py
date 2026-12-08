@@ -21,6 +21,11 @@ from ai_service.similar_cases import find_similar_cases
 import joblib
 from pathlib import Path
 
+from ai_service.rag.rag_chat_service import (
+    initialize_rag,
+    ask_university_chatbot
+)
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 MODEL_PATH = BASE_DIR / "ai_service" / "models" / "multinomial_nb_model.joblib"
@@ -108,8 +113,44 @@ app = FastAPI(
     description="Privacy-First Student Support & Case Coordination",
     version="1.0.0",
 )
+
+@app.on_event("startup")
+def startup_rag():
+    initialize_rag()
+    
 app.include_router(notifications_router)
 app.include_router(password_reset_router)
+
+
+from pydantic import BaseModel, Field
+
+
+class ChatbotQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    chat_history: list[dict] = Field(default_factory=list)
+
+
+@app.post("/api/v1/chatbot/ask")
+def chatbot_ask(data: ChatbotQuestion):
+    try:
+        result = ask_university_chatbot(
+    data.question,
+    chat_history=data.chat_history
+)
+
+        return {
+            "success": True,
+            "answer": result["answer"],
+            "sources": result["sources"]
+        }
+
+    except Exception as e:
+        logger.exception("University chatbot request failed")
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
 logger = logging.getLogger(__name__)
 
 
