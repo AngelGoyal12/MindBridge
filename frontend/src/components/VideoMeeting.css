@@ -1,0 +1,67 @@
+
+.video-meeting-page {
+  min-height: 100vh;
+  background: #101827;
+  color: white;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.video-meeting-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.video-meeting-header h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+
+.video-meeting-header p {
+  margin: 0;
+  color: #aab5c5;
+  font-size: 14px;
+}
+
+.leave-meeting-btn {
+  padding: 11px 18px;
+  border: none;
+  border-radius: 8px;
+  background: #dc4545;
+  color: white;
+  cursor: pointer;
+}
+
+.leave-meeting-btn:hover {
+  background: #bd3030;
+}
+
+.jitsi-container {
+  flex: 1;
+  min-height: 600px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #202b3b;
+}
+
+@media (max-width: 600px) {
+  .video-meeting-page {
+    padding: 12px;
+  }
+
+  .video-meeting-header {
+    align-items: flex-start;
+  }
+
+  .video-meeting-header h2 {
+    font-size: 17px;
+  }
+
+  .jitsi-container {
+    min-height: 500px;
+  }
+}

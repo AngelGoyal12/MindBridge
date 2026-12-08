@@ -1,0 +1,58 @@
+
+.configured-meeting-page {
+  min-height: 100vh;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  background: #101827;
+  color: white;
+}
+
+.configured-meeting-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+}
+
+.configured-meeting-header h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+
+.configured-meeting-header p {
+  margin: 0;
+  color: #aab5c5;
+}
+
+.configured-meeting-header button {
+  padding: 11px 18px;
+  border: none;
+  border-radius: 8px;
+  background: #dc4545;
+  color: white;
+  cursor: pointer;
+}
+
+.configured-jitsi-container {
+  flex: 1;
+  min-height: 600px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #202b3b;
+}
+
+@media (max-width: 600px) {
+  .configured-meeting-page {
+    padding: 12px;
+  }
+
+  .configured-meeting-header h2 {
+    font-size: 17px;
+  }
+
+  .configured-jitsi-container {
+    min-height: 500px;
+  }
+}
