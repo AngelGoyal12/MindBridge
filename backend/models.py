@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     Text,
     text,
+    Float
 )
 from sqlalchemy.sql import func
 
@@ -152,6 +153,10 @@ class Case(Base):
     department = Column(String(100), nullable=True, index=True)
 
     category = Column(String(50), nullable=False, index=True)
+    ai_predicted_category = Column(
+    String(50),
+    nullable=True,
+)
     title = Column(String(150), nullable=False)
     description = Column(Text, nullable=False)
 
@@ -167,6 +172,51 @@ class Case(Base):
         nullable=False,
         default="identified",
         server_default="identified",
+    )
+
+
+    priority = Column(
+        String(20),
+        nullable=False,
+        default="medium",
+        server_default="medium",
+        index=True,
+    )
+
+    is_spam = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="0",
+        index=True,
+    )
+
+    spam_confidence = Column(
+        Float,
+        nullable=True,
+    )
+
+    ai_confidence = Column(
+        Float,
+        nullable=True,
+    )
+
+    ai_recommended_department = Column(
+        String(100),
+        nullable=True,
+    )
+
+    routing_status = Column(
+        String(30),
+        nullable=False,
+        default="pending_review",
+        server_default="pending_review",
+        index=True,
+    )
+
+    ai_review_reason = Column(
+        Text,
+        nullable=True,
     )
 
     created_at = Column(

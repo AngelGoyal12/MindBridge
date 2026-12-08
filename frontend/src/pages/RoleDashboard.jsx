@@ -1,4 +1,4 @@
-import CoordinatorAIInsights from "../components/CoordinatorAIInsights";
+// import CoordinatorAIInsights from "../components/CoordinatorAIInsights";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import CoordinatorCaseActionPlan from "../components/CoordinatorCaseActionPlan";
 
@@ -14,6 +14,7 @@ import {
   assignCoordinator,
   assignDepartment,
   getAdminCases,
+  markCaseAsGenuine,
   getAdminTasks,
   getAuthorizedDepartments,
   createCoordinatorProgressUpdate,
@@ -43,6 +44,7 @@ function CaseRows({
   departments,
   role,
   onUpdate,
+  onSpamReview,
   tasks = [],
   onTaskSaved,
 }) {
@@ -66,6 +68,7 @@ function CaseRows({
   const [similarError, setSimilarError] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [spamReviewLoading, setSpamReviewLoading] = useState({});
 
   useEffect(() => {
     if (!cases.length) {
@@ -416,6 +419,43 @@ const selectedCaseTasks = useMemo(
     }
   }
 
+  async function handleSpamReview(caseItem) {
+  if (spamReviewLoading[caseItem.id]) return;
+
+  const confirmed = window.confirm(
+    `Mark case ${caseItem.id} as genuine? It will be moved back to pending review.`
+  );
+
+  if (!confirmed) return;
+
+  try {
+    setError("");
+    setMessage("");
+
+    setSpamReviewLoading((current) => ({
+      ...current,
+      [caseItem.id]: true,
+    }));
+
+    await markCaseAsGenuine(caseItem.id);
+
+    setMessage(
+      `Case ${caseItem.id} marked as genuine and moved to pending review.`
+    );
+
+    await onSpamReview();
+  } catch (err) {
+    setError(
+      err.message || "Could not complete the spam review."
+    );
+  } finally {
+    setSpamReviewLoading((current) => ({
+      ...current,
+      [caseItem.id]: false,
+    }));
+  }
+}
+
   if (!cases.length) {
     return (
       <p>No cases are currently available for this workspace.</p>
@@ -719,6 +759,55 @@ const selectedCaseTasks = useMemo(
             {/* ADMIN REDACTED CASE BRIEF */}
             {role === "admin" && (
               <>
+
+                {caseItem.is_spam && (
+                  <section className="spam-review-panel">
+                    <div className="section-overline">
+                      SPAM DETECTION REVIEW
+                    </div>
+
+                    <h3>Potential spam detected</h3>
+
+                    <p>
+                      This complaint has been quarantined for administrator
+                      review. It has not been deleted.
+                    </p>
+
+                    <p>
+                      Routing status:{" "}
+                      <strong>
+                        {(caseItem.routing_status || "quarantined")
+                          .replaceAll("_", " ")}
+                      </strong>
+                    </p>
+
+                    {caseItem.spam_confidence != null && (
+                      <p>
+                        Heuristic flag score:{" "}
+                        <strong>
+                          {Math.round(caseItem.spam_confidence * 100)}%
+                        </strong>
+                      </p>
+                    )}
+
+                    {caseItem.ai_review_reason && (
+                      <p>
+                        Detection reason: {caseItem.ai_review_reason}
+                      </p>
+                    )}
+
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={Boolean(spamReviewLoading[caseItem.id])}
+                      onClick={() => handleSpamReview(caseItem)}
+                    >
+                      {spamReviewLoading[caseItem.id]
+                        ? "Updating..."
+                        : "Mark as Genuine"}
+                    </button>
+                  </section>
+                )}
                 <section
                   className="role-case-brief"
                   aria-label={`Redacted brief for case ${caseItem.id}`}
@@ -1192,6 +1281,7 @@ export default function RoleDashboard() {
   const role = user.role;
 
   const [cases, setCases] = useState([]);
+  const [spamFilter, setSpamFilter] = useState("all");
   const [departments, setDepartments] = useState([]);
   const [actionRequests, setActionRequests] = useState([]);
   const [tasks, setTasks] = useState([]);
@@ -1215,17 +1305,19 @@ export default function RoleDashboard() {
 
         const caseLoader = {
           coordinator: getCoordinatorCases,
-          admin: getAdminCases,
           department_staff: getDepartmentCases,
         }[role];
 
-        if (!caseLoader) {
+        if (role !== "admin" && !caseLoader) {
           throw new Error(
             "Your account does not have a workspace."
           );
         }
 
-        const caseData = await caseLoader();
+        const caseData =
+          role === "admin"
+            ? await getAdminCases(spamFilter)
+            : await caseLoader();
 
         const optional = [
           {
@@ -1301,7 +1393,7 @@ export default function RoleDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [role, reloadKey]);
+  }, [role, reloadKey,spamFilter]);
 
   const updateCase = useCallback((updatedCase) => {
   setCases((current) =>
@@ -1312,6 +1404,11 @@ export default function RoleDashboard() {
     )
   );
 }, []);
+
+  const refreshSpamCases = useCallback(async () => {
+    const updatedCases = await getAdminCases(spamFilter);
+    setCases(Array.isArray(updatedCases) ? updatedCases : []);
+  }, [spamFilter]);
 
   const saveTask = useCallback((savedTask) => {
   setTasks((current) =>
@@ -1468,15 +1565,11 @@ export default function RoleDashboard() {
               />
             )}
               {role === "coordinator" && (
-                <>
-                  <CoordinatorAnalyticsOverview
-                    cases={cases}
-                    tasks={tasks}
-                    requests={actionRequests}
-                  />
-
-                  <CoordinatorAIInsights />
-                </>
+                <CoordinatorAnalyticsOverview
+                  cases={cases}
+                  tasks={tasks}
+                  requests={actionRequests}
+                />
               )}
 
             {role === "department_staff" && (
@@ -1497,6 +1590,39 @@ export default function RoleDashboard() {
               </p>
             )}
 
+
+
+
+            {role === "admin" && (
+  <div className="spam-filter-controls">
+    <span className="section-overline">
+      FILTER CASES
+    </span>
+
+    <div className="spam-filter-buttons">
+      {[
+        { value: "all", label: "All Cases" },
+        { value: "spam", label: "Spam" },
+        { value: "genuine", label: "Genuine" },
+      ].map((filter) => (
+        <button
+          key={filter.value}
+          type="button"
+          className={
+            spamFilter === filter.value
+              ? "secondary-button spam-filter-active"
+              : "secondary-button"
+          }
+          aria-pressed={spamFilter === filter.value}
+          onClick={() => setSpamFilter(filter.value)}
+        >
+          {filter.label}
+        </button>
+      ))}
+    </div>
+  </div>
+)}
+
             <h2>
               {role === "department_staff"
                 ? "Routed cases"
@@ -1514,6 +1640,8 @@ export default function RoleDashboard() {
                   ? saveTask
                   : undefined
               }
+
+              onSpamReview={refreshSpamCases}
             />
           </>
         )}
