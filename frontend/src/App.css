@@ -3318,6 +3318,23 @@
   background: rgba(119, 148, 112, 0.08);
 }
 
+.notification-card.notification-priority-critical,
+.notification-card.notification-priority-urgent {
+  border-left: 4px solid #b42318;
+}
+
+.notification-card.notification-priority-upgraded {
+  border-left: 4px solid #b7791f;
+}
+
+.notification-card.notification-priority-reminder {
+  border-left: 4px solid #d69e2e;
+}
+
+.notification-card.notification-priority-resolved {
+  border-left: 4px solid var(--color-green);
+}
+
 .notification-card:hover {
   background: rgba(119, 148, 112, 0.13);
 }
@@ -3331,6 +3348,28 @@
   border: 1px solid var(--color-border);
   border-radius: 14px;
   background: var(--color-paper);
+  color: var(--color-green);
+}
+
+.notification-icon.is-priority {
+  border-color: currentColor;
+  background: var(--color-paper);
+}
+
+.notification-priority-critical .notification-icon,
+.notification-priority-urgent .notification-icon {
+  color: #b42318;
+}
+
+.notification-priority-upgraded .notification-icon {
+  color: #b7791f;
+}
+
+.notification-priority-reminder .notification-icon {
+  color: #b7791f;
+}
+
+.notification-priority-resolved .notification-icon {
   color: var(--color-green);
 }
 
@@ -4783,6 +4822,298 @@
   .case-detail-panel .role-case-heading {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+/* Priority-based case management */
+
+.priority-filter-control {
+  display: flex;
+  justify-content: flex-end;
+  margin: 14px 0;
+}
+
+.priority-filter-control .field-group {
+  width: min(240px, 100%);
+  margin: 0;
+}
+
+.priority-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #e7eee6;
+  color: #285443;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.35px;
+  text-transform: capitalize;
+}
+
+.priority-critical {
+  background: #f7dfda;
+  color: #8e3429;
+}
+
+.priority-high {
+  background: #f6ead1;
+  color: #78531a;
+}
+
+.priority-medium {
+  background: #e8ecdf;
+  color: #4d5b3e;
+}
+
+.priority-low {
+  background: #e7eee6;
+  color: #285443;
+}
+
+.priority-awaiting_review {
+  background: #e9e9ee;
+  color: #45445a;
+}
+
+.priority-review-indicator {
+  padding: 10px 12px;
+  border-left: 3px solid #82779b;
+  background: #f3f1f7;
+  color: #45445a;
+}
+
+.priority-explanation {
+  margin: 12px 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.submission-priority {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f1f3eb;
+}
+
+.case-list-priority,
+.case-priority-value,
+.priority-action-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.case-list-priority {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.case-list-case-id {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.case-list-item .priority-badge {
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 9px;
+}
+
+.case-list-item .priority-badge.priority-critical {
+  background: #f7dfda;
+  color: #8e3429;
+}
+
+.case-list-item .priority-badge.priority-high {
+  background: #f6ead1;
+  color: #78531a;
+}
+
+.case-list-item .priority-badge.priority-medium {
+  background: #fff1b8;
+  color: #6b5500;
+}
+
+.case-list-item .priority-badge.priority-low {
+  background: #e7eee6;
+  color: #285443;
+}
+
+.case-list-item .priority-badge.priority-awaiting_review {
+  background: #e9e9ee;
+  color: #45445a;
+}
+
+.priority-source-indicator {
+  color: var(--color-muted);
+  font-size: 10px;
+  font-style: italic;
+}
+
+.priority-urgent-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #a63e30;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.case-priority-panel {
+  padding: 18px;
+  margin: 18px 0;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: #fcfcf8;
+}
+
+.case-priority-urgent {
+  border-color: #cd7967;
+  background: #fff8f5;
+}
+
+.case-priority-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.case-priority-value {
+  margin-top: 7px;
+}
+
+.case-priority-value strong {
+  color: var(--color-ink);
+  font-size: 14px;
+}
+
+.priority-override-indicator {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #f3eadc;
+  color: #6f5127;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.case-priority-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0 0;
+}
+
+.case-priority-meta div {
+  min-width: 0;
+}
+
+.case-priority-meta dt {
+  margin-bottom: 4px;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.case-priority-meta dd {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+  overflow-wrap: anywhere;
+}
+
+.priority-overdue {
+  color: #a63e30 !important;
+}
+
+.urgent-case-indicator {
+  padding: 9px 11px;
+  border-left: 3px solid #a63e30;
+  background: #f7dfda;
+  color: #762f27 !important;
+  font-size: 12px !important;
+  font-weight: 700;
+}
+
+.case-priority-panel .priority-controls {
+  padding: 12px 0 0;
+  margin-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.case-priority-panel .priority-controls summary {
+  color: var(--color-green-dark);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.case-priority-panel .priority-controls .field-group {
+  margin-top: 12px;
+}
+
+.case-priority-panel .priority-controls textarea {
+  min-height: 64px;
+}
+
+.priority-control-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.priority-safety-controls {
+  border-top-color: #e4b7aa !important;
+}
+
+.priority-verification {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--color-ink);
+  font-size: 12px;
+}
+
+.priority-verification input {
+  margin-top: 2px;
+}
+
+.priority-action-row {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+@media (max-width: 680px) {
+  .case-priority-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .priority-control-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .priority-filter-control {
+    justify-content: stretch;
+  }
+
+  .priority-filter-control .field-group,
+  .priority-action-row .secondary-button {
+    width: 100%;
+  }
+
+  .case-priority-panel {
+    padding: 14px;
   }
 }
 

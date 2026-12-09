@@ -1,10 +1,11 @@
 
-import React, { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Send, Bot, User, Sparkles, BookOpen, ArrowLeft } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import "./Chatbot.css";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { apiRequest } from "../services/api";
 
 const suggestions = [
   "What are the hostel rules?",
@@ -52,32 +53,21 @@ useEffect(() => {
     setLoading(true);
 
     try {
-      const response = await fetch(
-        "http://127.0.0.1:8000/api/v1/chatbot/ask",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-  question: userQuestion,
-  chat_history: messages
-    .filter((message) =>
-      ["user", "assistant"].includes(message.role)
-    )
-    .slice(-6)
-    .map((message) => ({
-      role: message.role,
-      content: message.content,
-    })),
-}),
-        }
-      );
-
-      const data = await response.json();
-      console.log("CHATBOT API RESPONSE:", data);
-
-      if (!response.ok) {
-        throw new Error(data.detail || "Unable to get an answer.");
-      }
+      const data = await apiRequest("/api/v1/chatbot/ask", {
+        method: "POST",
+        body: JSON.stringify({
+          question: userQuestion,
+          chat_history: messages
+            .filter((message) =>
+              ["user", "assistant"].includes(message.role)
+            )
+            .slice(-6)
+            .map((message) => ({
+              role: message.role,
+              content: message.content,
+            })),
+        }),
+      });
 
       setMessages((prev) => [
         ...prev,

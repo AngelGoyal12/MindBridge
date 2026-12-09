@@ -60,10 +60,22 @@ export function updateCase(caseId, updates) {
   });
 }
 
-export function getCoordinatorCases() {
-  return apiRequest("/api/v1/coordinator/cases");
+export function getCoordinatorCases(priorityLevel = "all") {
+  const query = priorityLevel === "all"
+    ? ""
+    : `?priority_level=${encodeURIComponent(priorityLevel)}`;
+  return apiRequest(`/api/v1/coordinator/cases${query}`);
 }
 
+export function getCoordinatorCase(caseId) {
+  return apiRequest(
+    `/api/v1/coordinator/cases/${encodeURIComponent(caseId)}`,
+  );
+}
+
+export function getCoordinatorPriorityStatistics() {
+  return apiRequest("/api/v1/coordinator/cases/priority-statistics");
+}
 
 export function getSimilarCases(caseId) {
   return apiRequest(
@@ -108,9 +120,71 @@ export function decideCoordinatorActionRequest(requestId, status) {
   );
 }
 
-export function getAdminCases(spamFilter = "all") {
+export function getAdminCases(spamFilter = "all", priorityLevel = "all") {
+  const params = new URLSearchParams({ spam_filter: spamFilter });
+  if (priorityLevel !== "all") {
+    params.set("priority_level", priorityLevel);
+  }
   return apiRequest(
-    `/api/v1/admin/cases?spam_filter=${encodeURIComponent(spamFilter)}`
+    `/api/v1/admin/cases?${params.toString()}`
+  );
+}
+
+export function getAdminCase(caseId) {
+  return apiRequest(`/api/v1/admin/cases/${encodeURIComponent(caseId)}`);
+}
+
+export function getAdminPriorityStatistics() {
+  return apiRequest("/api/v1/admin/cases/priority-statistics");
+}
+
+export function updateAdminCasePriority(caseId, priorityLevel, reason) {
+  return apiRequest(
+    `/api/v1/admin/cases/${encodeURIComponent(caseId)}/priority`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ priority_level: priorityLevel, reason }),
+    },
+  );
+}
+
+export function removeAdminCasePriorityOverride(caseId, reason) {
+  return apiRequest(
+    `/api/v1/admin/cases/${encodeURIComponent(caseId)}/priority`,
+    {
+      method: "DELETE",
+      body: JSON.stringify({ reason }),
+    },
+  );
+}
+
+export function updateCasePriorityInputs(caseId, inputs) {
+  return apiRequest(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/priority-inputs`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(inputs),
+    },
+  );
+}
+
+export function triggerCaseSafetyEscalation(caseId, reason) {
+  return apiRequest(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/urgent-escalation`,
+    {
+      method: "POST",
+      body: JSON.stringify({ verified: true, reason }),
+    },
+  );
+}
+
+export function acknowledgeCaseSafetyEscalation(caseId, reason) {
+  return apiRequest(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/urgent-escalation/acknowledge`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    },
   );
 }
 
@@ -157,8 +231,17 @@ export function getAuthorizedDepartments() {
   return apiRequest("/api/v1/departments");
 }
 
-export function getDepartmentCases() {
-  return apiRequest("/api/v1/department/cases");
+export function getDepartmentCases(priorityLevel = "all") {
+  const query = priorityLevel === "all"
+    ? ""
+    : `?priority_level=${encodeURIComponent(priorityLevel)}`;
+  return apiRequest(`/api/v1/department/cases${query}`);
+}
+
+export function getDepartmentCase(caseId) {
+  return apiRequest(
+    `/api/v1/department/cases/${encodeURIComponent(caseId)}`,
+  );
 }
 
 export function createDepartmentActionRequest(caseId, request) {

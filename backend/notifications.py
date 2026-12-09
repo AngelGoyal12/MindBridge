@@ -16,7 +16,7 @@ from fastapi import (
 )
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 import models
@@ -154,6 +154,7 @@ def create_notification(
     commit: bool = True,
     deadline_date: date | None = None,
     deadline_key: str | None = None,
+    event_key: str | None = None,
 ) -> models.Notification:
     recipient = (
         db.query(models.User)
@@ -177,6 +178,7 @@ def create_notification(
         is_read=False,
         deadline_date=deadline_date,
         deadline_key=deadline_key,
+        event_key=event_key,
     )
     db.add(notification)
     try:
@@ -185,10 +187,7 @@ def create_notification(
         if commit:
             db.commit()
             db.refresh(notification)
-            connection_manager.send_personal_notification_sync(
-                recipient_id,
-                notification_to_dict(notification),
-            )
+            _deliver_persisted_notification(notification)
     except SQLAlchemyError:
         db.rollback()
         logger.exception(
@@ -206,16 +205,34 @@ def commit_and_deliver_notifications(
     notifications = list(notifications)
     try:
         db.commit()
-        for notification in notifications:
-            db.refresh(notification)
-            connection_manager.send_personal_notification_sync(
-                notification.user_id,
-                notification_to_dict(notification),
-            )
     except SQLAlchemyError:
         db.rollback()
         logger.exception("Failed to commit notification transaction.")
         raise
+    for notification in notifications:
+        try:
+            db.refresh(notification)
+            _deliver_persisted_notification(notification)
+        except Exception:
+            logger.exception(
+                "Persisted notification %s could not be delivered.",
+                notification.id,
+            )
+
+
+def _deliver_persisted_notification(
+    notification: models.Notification,
+) -> None:
+    try:
+        connection_manager.send_personal_notification_sync(
+            notification.user_id,
+            notification_to_dict(notification),
+        )
+    except Exception:
+        logger.exception(
+            "Persisted notification %s could not be delivered.",
+            notification.id,
+        )
 
 
 def notify_department_staff(
@@ -248,6 +265,445 @@ def notify_department_staff(
             )
         )
     return notifications
+
+
+CASE_PRIORITY_CRITICAL = "CASE_PRIORITY_CRITICAL"
+CASE_PRIORITY_UPGRADED = "CASE_PRIORITY_UPGRADED"
+CASE_URGENT_ESCALATION = "CASE_URGENT_ESCALATION"
+CASE_PRIORITY_REMINDER = "CASE_PRIORITY_REMINDER"
+CASE_RESOLVED = "CASE_RESOLVED"
+
+_PRIORITY_RANKS = {
+    "low": 0,
+    "medium": 1,
+    "high": 2,
+    "critical": 3,
+}
+_CRITICAL_ALERT_TYPES = (
+    CASE_PRIORITY_CRITICAL,
+    CASE_PRIORITY_UPGRADED,
+    CASE_URGENT_ESCALATION,
+)
+_RESOLVED_CASE_STATUSES = ("resolved", "closed")
+
+
+def _event_key(*parts: object) -> str:
+    value = ":".join(str(part) for part in parts)
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _admin_and_coordinator_ids(
+    db: Session,
+    case: models.Case,
+) -> set[int]:
+    recipients = {
+        row[0]
+        for row in db.query(models.User.id)
+        .filter(models.User.role == "admin")
+        .all()
+    }
+    if case.assigned_coordinator_id is not None:
+        coordinator_id = (
+            db.query(models.User.id)
+            .filter(
+                models.User.id == case.assigned_coordinator_id,
+                models.User.role == "coordinator",
+            )
+            .scalar()
+        )
+        if coordinator_id is not None:
+            recipients.add(coordinator_id)
+    return recipients
+
+
+def _assigned_coordinator_id(
+    db: Session,
+    case: models.Case,
+) -> int | None:
+    if case.assigned_coordinator_id is None:
+        return None
+    return (
+        db.query(models.User.id)
+        .filter(
+            models.User.id == case.assigned_coordinator_id,
+            models.User.role == "coordinator",
+        )
+        .scalar()
+    )
+
+
+def create_idempotent_notification(
+    db: Session,
+    recipient_id: int,
+    title: str,
+    message: str,
+    notification_type: str,
+    case_id: int,
+    event_key: str,
+) -> tuple[models.Notification | None, bool]:
+    existing = (
+        db.query(models.Notification)
+        .filter(models.Notification.event_key == event_key)
+        .first()
+    )
+    if existing is not None:
+        return existing, False
+
+    try:
+        notification = create_notification(
+            db,
+            recipient_id,
+            title,
+            message,
+            notification_type,
+            case_id,
+            commit=False,
+            event_key=event_key,
+        )
+        commit_and_deliver_notifications(db, [notification])
+        return notification, True
+    except IntegrityError:
+        db.rollback()
+        existing = (
+            db.query(models.Notification)
+            .filter(models.Notification.event_key == event_key)
+            .first()
+        )
+        if existing is not None:
+            return existing, False
+        raise
+
+
+def notify_case_submitted(
+    db: Session,
+    case: models.Case,
+) -> int:
+    case_id = case.id
+    student_id = case.student_id
+    recipients = []
+    if student_id is not None:
+        recipients.append(
+            (
+                student_id,
+                "Complaint submitted",
+                "Your complaint was submitted successfully.",
+            )
+        )
+
+    try:
+        admin_ids = [
+            row[0]
+            for row in db.query(models.User.id)
+            .filter(models.User.role == "admin")
+            .all()
+        ]
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception(
+            "Could not find administrators for submitted case %s.",
+            case_id,
+        )
+        admin_ids = []
+
+    recipients.extend(
+        (
+            admin_id,
+            "New case submitted",
+            (
+                f"Case #{case_id} was submitted and is ready for staff review "
+                "in your authorized workspace."
+            ),
+        )
+        for admin_id in admin_ids
+    )
+
+    created = 0
+    for recipient_id, title, message in recipients:
+        event_key = _event_key("case-submitted", case_id, recipient_id)
+        try:
+            _, was_created = create_idempotent_notification(
+                db,
+                recipient_id,
+                title,
+                message,
+                "case_submitted",
+                case_id,
+                event_key,
+            )
+            created += int(was_created)
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Could not persist case-submission notification for case %s "
+                "and user %s.",
+                case_id,
+                recipient_id,
+            )
+    return created
+
+
+def _notify_priority_recipients(
+    db: Session,
+    case: models.Case,
+    notification_type: str,
+    occurrence_key: str,
+    recipient_ids: Iterable[int],
+) -> int:
+    event_details = {
+        CASE_PRIORITY_CRITICAL: (
+            "Critical case needs review",
+            f"Case #{case.id} is critical. Review it in your authorized workspace.",
+        ),
+        CASE_PRIORITY_UPGRADED: (
+            f"Case priority increased to {case.priority_level}",
+            (
+                f"Case #{case.id} was upgraded to {case.priority_level}. "
+                "Review it in your authorized workspace."
+            ),
+        ),
+        CASE_URGENT_ESCALATION: (
+            "Urgent safety escalation",
+            (
+                f"An urgent safety escalation was recorded for Case #{case.id}. "
+                "Review it immediately in your authorized workspace."
+            ),
+        ),
+        CASE_PRIORITY_REMINDER: (
+            "Critical case awaiting review",
+            (
+                f"Case #{case.id} remains critical and its priority alert is "
+                "unread. Review it in your authorized workspace."
+            ),
+        ),
+        CASE_RESOLVED: (
+            "Case resolved",
+            f"Case #{case.id} was closed. Review it in your authorized workspace.",
+        ),
+    }
+    title, message = event_details[notification_type]
+    created = 0
+    for recipient_id in sorted(set(recipient_ids)):
+        key = _event_key(
+            "case-event",
+            occurrence_key,
+            notification_type,
+            recipient_id,
+        )
+        try:
+            _, was_created = create_idempotent_notification(
+                db,
+                recipient_id,
+                title,
+                message,
+                notification_type,
+                case.id,
+                key,
+            )
+            created += int(was_created)
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Could not persist %s notification for case %s and user %s.",
+                notification_type,
+                case.id,
+                recipient_id,
+            )
+    return created
+
+
+def _dispatch_priority_audit_events(
+    db: Session,
+    audit_events: Iterable[models.CasePriorityAudit],
+) -> int:
+    created = 0
+    for audit in audit_events:
+        case = (
+            db.query(models.Case)
+            .filter(models.Case.id == audit.case_id)
+            .first()
+        )
+        if case is None:
+            continue
+
+        if audit.event_type == "urgent_escalation_triggered":
+            if case.status not in _RESOLVED_CASE_STATUSES:
+                created += _notify_priority_recipients(
+                    db,
+                    case,
+                    CASE_URGENT_ESCALATION,
+                    f"priority-audit:{audit.id}",
+                    _admin_and_coordinator_ids(db, case),
+                )
+            continue
+
+        if case.status in _RESOLVED_CASE_STATUSES:
+            continue
+
+        if (
+            audit.reason == "case_created"
+            and audit.new_level == "critical"
+        ):
+            created += _notify_priority_recipients(
+                db,
+                case,
+                CASE_PRIORITY_CRITICAL,
+                f"priority-audit:{audit.id}",
+                _admin_and_coordinator_ids(db, case),
+            )
+            continue
+
+        previous_rank = _PRIORITY_RANKS.get(audit.previous_level)
+        new_rank = _PRIORITY_RANKS.get(audit.new_level)
+        if (
+            audit.event_type != "urgent_escalation"
+            and previous_rank is not None
+            and new_rank is not None
+            and new_rank > previous_rank
+            and audit.new_level in {"high", "critical"}
+        ):
+            recipients = (
+                {_assigned_coordinator_id(db, case)}
+                if audit.new_level == "high"
+                else _admin_and_coordinator_ids(db, case)
+            )
+            recipients.discard(None)
+            created += _notify_priority_recipients(
+                db,
+                case,
+                CASE_PRIORITY_UPGRADED,
+                f"priority-audit:{audit.id}",
+                recipients,
+            )
+    return created
+
+
+def notify_priority_audit_events(
+    db: Session,
+    audit_events: Iterable[models.CasePriorityAudit],
+) -> int:
+    try:
+        return _dispatch_priority_audit_events(db, audit_events)
+    except Exception:
+        db.rollback()
+        logger.exception("Could not dispatch priority audit notifications.")
+        return 0
+
+
+def notify_case_resolved(
+    db: Session,
+    case: models.Case,
+) -> int:
+    try:
+        return _notify_priority_recipients(
+            db,
+            case,
+            CASE_RESOLVED,
+            f"case-resolution:{case.id}",
+            _admin_and_coordinator_ids(db, case),
+        )
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Could not dispatch resolved notification for case %s.",
+            case.id,
+        )
+        return 0
+
+
+def critical_reminder_interval() -> timedelta:
+    raw_value = os.getenv("MINDBRIDGE_CRITICAL_REMINDER_INTERVAL_HOURS", "24")
+    try:
+        hours = int(raw_value)
+    except ValueError as error:
+        raise RuntimeError(
+            "MINDBRIDGE_CRITICAL_REMINDER_INTERVAL_HOURS must be an integer."
+        ) from error
+    if hours < 1:
+        raise RuntimeError(
+            "MINDBRIDGE_CRITICAL_REMINDER_INTERVAL_HOURS must be at least 1."
+        )
+    return timedelta(hours=hours)
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def generate_priority_reminders(
+    db: Session | None = None,
+    *,
+    now: datetime | None = None,
+) -> int:
+    if db is None and os.getenv("MINDBRIDGE_TESTING") == "1":
+        return 0
+
+    interval = critical_reminder_interval()
+    owns_session = db is None
+    if db is None:
+        db = SessionLocal()
+    now = _as_utc(now or datetime.now(timezone.utc))
+    interval_seconds = int(interval.total_seconds())
+    created = 0
+    try:
+        cases = (
+            db.query(models.Case)
+            .filter(
+                models.Case.priority_level == "critical",
+                models.Case.status.notin_(_RESOLVED_CASE_STATUSES),
+            )
+            .all()
+        )
+        for case in cases:
+            if (
+                case.urgent_escalated_at is not None
+                and case.urgent_acknowledged_at is not None
+            ):
+                continue
+            for recipient_id in sorted(_admin_and_coordinator_ids(db, case)):
+                latest_alert = (
+                    db.query(models.Notification)
+                    .filter(
+                        models.Notification.case_id == case.id,
+                        models.Notification.user_id == recipient_id,
+                        models.Notification.notification_type.in_(
+                            _CRITICAL_ALERT_TYPES
+                        ),
+                        models.Notification.is_read.is_(False),
+                    )
+                    .order_by(
+                        models.Notification.created_at.desc(),
+                        models.Notification.id.desc(),
+                    )
+                    .first()
+                )
+                if latest_alert is None:
+                    continue
+                elapsed = (
+                    now - _as_utc(latest_alert.created_at)
+                ).total_seconds()
+                if elapsed < interval_seconds:
+                    continue
+                interval_number = int(elapsed // interval_seconds)
+                created += _notify_priority_recipients(
+                    db,
+                    case,
+                    CASE_PRIORITY_REMINDER,
+                    (
+                        f"priority-reminder:{case.id}:{recipient_id}:"
+                        f"{latest_alert.id}:{interval_number}"
+                    ),
+                    {recipient_id},
+                )
+        return created
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to generate critical priority reminders.")
+        raise
+    finally:
+        if owns_session:
+            db.close()
 
 
 def _current_user(
@@ -513,9 +969,24 @@ async def deadline_reminder_loop() -> None:
         return
     while True:
         try:
-            await asyncio.to_thread(generate_due_reminders)
+            await asyncio.to_thread(generate_all_reminders)
         except Exception:
             logger.exception(
-                "Unexpected error while generating deadline reminders."
+                "Unexpected error while generating notifications."
             )
         await asyncio.sleep(60 * 60)
+
+
+def generate_all_reminders() -> None:
+    try:
+        generate_due_reminders()
+    except Exception:
+        logger.exception(
+            "Unexpected error while generating deadline reminders."
+        )
+    try:
+        generate_priority_reminders()
+    except Exception:
+        logger.exception(
+            "Unexpected error while generating critical priority reminders."
+        )

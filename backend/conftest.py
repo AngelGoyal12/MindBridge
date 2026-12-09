@@ -86,6 +86,23 @@ def suppress_coordinator_emails(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def prevent_external_priority_ai_calls(monkeypatch):
+    import priority_service
+    from ai_service.priority_assessment import PriorityAssessmentUnavailable
+
+    def unavailable_assessment(**_kwargs):
+        raise PriorityAssessmentUnavailable(
+            "External priority inference is disabled in automated tests."
+        )
+
+    monkeypatch.setattr(
+        priority_service,
+        "predict_case_priority",
+        unavailable_assessment,
+    )
+
+
 @pytest.fixture
 def test_student(test_client):
     from auth.security import hash_password

@@ -25,11 +25,14 @@ for (const resourceTag of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
 
 assert.ok(policy.get("default-src")?.includes("'self'"));
 assert.ok(policy.get("script-src")?.includes("'self'"));
+assert.ok(policy.get("script-src")?.includes("https://meet.jit.si"));
 assert.ok(!policy.get("script-src")?.includes("'unsafe-inline'"));
 assert.ok(!policy.get("script-src")?.includes("'unsafe-eval'"));
 assert.ok(policy.get("style-src")?.includes("https://fonts.googleapis.com"));
 assert.ok(policy.get("font-src")?.includes("https://fonts.gstatic.com"));
 assert.ok(policy.get("connect-src")?.includes("'self'"));
+assert.ok(policy.get("connect-src")?.includes("wss:"));
+assert.ok(policy.get("frame-src")?.includes("https://meet.jit.si"));
 const configuredApiBase = process.env.VITE_API_BASE_URL?.trim();
 if (configuredApiBase) {
   assert.ok(

@@ -1,4 +1,5 @@
 
+import os
 from pathlib import Path
 import pickle
 import faiss
@@ -9,8 +10,13 @@ from .embedding_service import generate_embeddings
 from .vector_store import VectorStore
 
 
-DOCUMENT_DIR = Path(__file__).resolve().parents[2] / "rag_documents"
-CACHE_DIR = Path(__file__).resolve().parents[2] / "rag_cache"
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+DOCUMENT_DIR = Path(
+    os.getenv("MINDBRIDGE_RAG_DOCUMENTS_DIR", BACKEND_DIR / "rag_documents")
+)
+CACHE_DIR = Path(
+    os.getenv("MINDBRIDGE_RAG_CACHE_DIR", BACKEND_DIR / "rag_cache")
+)
 
 
 def build_knowledge_base():

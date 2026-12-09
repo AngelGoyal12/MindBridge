@@ -1,0 +1,42 @@
+
+# Git history
+.git/
+
+# Python virtual environments
+**/.venv/
+**/venv/
+
+# Python caches
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+
+# Node dependencies and builds
+**/node_modules/
+**/dist/
+
+# Secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Local caches and temporary data
+**/rag_cache/
+**/huggingface_cache/
+**/.cache/
+**/htmlcov/
+
+# Backups and archives
+*.zip
+*.bak
+*.log
+*.sql
+*.sql.gz
+
+# Editor and OS files
+.vscode/
+.copilot/
+.DS_Store
+Thumbs.db

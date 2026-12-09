@@ -7,12 +7,48 @@ import {
   AlertTriangle,
   ClipboardCheck,
   Briefcase,
+  ArrowUp,
+  BellRing,
+  CheckCircle2,
+  ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 
 import { useNotifications } from "../context/notificationContext";
 import { useAuth } from "../context/authContext";
 import { statusTimestamp } from "../services/casePresentation";
+import {
+  getNotificationTarget,
+  isUnavailableCaseNotification,
+} from "../services/caseNavigation";
+
+const priorityNotificationVisuals = {
+  CASE_PRIORITY_CRITICAL: {
+    label: "Critical priority",
+    cardClass: "notification-priority-critical",
+    Icon: ShieldAlert,
+  },
+  CASE_PRIORITY_UPGRADED: {
+    label: "Priority upgraded",
+    cardClass: "notification-priority-upgraded",
+    Icon: ArrowUp,
+  },
+  CASE_URGENT_ESCALATION: {
+    label: "Urgent safety escalation",
+    cardClass: "notification-priority-urgent",
+    Icon: ShieldAlert,
+  },
+  CASE_PRIORITY_REMINDER: {
+    label: "Critical reminder",
+    cardClass: "notification-priority-reminder",
+    Icon: BellRing,
+  },
+  CASE_RESOLVED: {
+    label: "Case resolved",
+    cardClass: "notification-priority-resolved",
+    Icon: CheckCircle2,
+  },
+};
 
 function NotificationCard({
   notification,
@@ -21,21 +57,20 @@ function NotificationCard({
   onDelete,
   role,
 }) {
-  const target =
-    role === "student"
-      ? notification.caseId
-        ? `/cases/${notification.caseId}`
-        : "/dashboard/student"
-      : role === "department_staff"
-        ? "/dashboard/department"
-        : role === "coordinator"
-          ? "/dashboard/coordinator"
-          : "/dashboard/admin";
+  const priorityVisual = priorityNotificationVisuals[notification.type];
+  const target = getNotificationTarget(notification, role);
+  const unavailableCase = isUnavailableCaseNotification(notification);
 
   return (
-    <article className={`notification-card${unread ? " is-unread" : ""}`}>
-      <div className="notification-icon">
-        {notification.type === "new_message" ? (
+    <article
+      className={`notification-card${unread ? " is-unread" : ""}${
+        priorityVisual ? ` ${priorityVisual.cardClass}` : ""
+      }`}
+    >
+      <div className={`notification-icon${priorityVisual ? " is-priority" : ""}`}>
+        {priorityVisual ? (
+          <priorityVisual.Icon size={20} aria-hidden="true" />
+        ) : notification.type === "new_message" ? (
           <MessageCircle size={20} aria-hidden="true" />
         ) : notification.type?.startsWith("task") ? (
           <ClipboardCheck size={20} aria-hidden="true" />
@@ -54,17 +89,25 @@ function NotificationCard({
             <span className="notification-unread-dot" aria-label="Unread" />
           )}
         </div>
-        <p className="notification-case-reference">
-          Case {notification.caseId}
-          {notification.caseTitle ? ` · ${notification.caseTitle}` : ""}
-        </p>
+        {notification.caseId ? (
+          <p className="notification-case-reference">
+            Case {notification.caseId}
+          </p>
+        ) : unavailableCase ? (
+          <p className="notification-case-reference" role="status">
+            This case is no longer available.
+          </p>
+        ) : null}
         {notification.message && <p>{notification.message}</p>}
         <div className="notification-meta">
           <span>{statusTimestamp(notification.createdAt)}</span>
           {notification.type && (
             <>
               <span aria-hidden="true">·</span>
-              <span>{notification.type.replaceAll("_", " ")}</span>
+              <span>
+                {priorityVisual?.label ||
+                  notification.type.replaceAll("_", " ")}
+              </span>
             </>
           )}
         </div>

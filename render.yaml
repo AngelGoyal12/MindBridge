@@ -1,0 +1,76 @@
+
+services:
+  - type: web
+    name: mindbridge-api
+    runtime: docker
+    region: oregon
+    plan: starter
+    dockerfilePath: ./Dockerfile.backend
+    dockerContext: .
+    healthCheckPath: /health
+    disk:
+      name: mindbridge-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "24457"
+      - key: DB_NAME
+        sync: false
+      - key: DB_SSL_CA_PATH
+        value: /app/backend/ca.pem
+      - key: FRONTEND_ORIGINS
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: OTP_HASH_SECRET
+        generateValue: true
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        value: smtp-relay.brevo.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USE_TLS
+        value: "true"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
+      - key: MINDBRIDGE_PRIORITY_RECALC_INTERVAL_SECONDS
+        value: "3600"
+      - key: MINDBRIDGE_CRITICAL_REMINDER_INTERVAL_HOURS
+        value: "24"
+      - key: MINDBRIDGE_RAG_DOCUMENTS_DIR
+        value: /app/backend/rag_documents
+      - key: MINDBRIDGE_RAG_CACHE_DIR
+        value: /var/data/rag-cache
+      - key: HF_HOME
+        value: /var/data/huggingface
+
+  - type: web
+    name: mindbridge-frontend
+    runtime: docker
+    region: oregon
+    plan: starter
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    healthCheckPath: /health
+    envVars:
+      - key: BACKEND_HOSTPORT
+        fromService:
+          name: mindbridge-api
+          type: web
+          property: hostport

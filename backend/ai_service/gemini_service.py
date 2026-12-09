@@ -5,16 +5,15 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-api_key = os.getenv("GEMINI_API_KEY")
-
-if not api_key:
-    raise ValueError("GEMINI_API_KEY not found in environment")
-
-client = genai.Client(api_key=api_key)
+def get_gemini_client():
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not configured.")
+    return genai.Client(api_key=api_key)
 
 
 def test_gemini_connection():
-    response = client.interactions.create(
+    response = get_gemini_client().interactions.create(
         model="gemini-3.8-flash",
         input="Reply with exactly: Gemini connected successfully"
     )

@@ -238,6 +238,59 @@ def test_api_responses_include_security_headers_and_trusted_cors(test_client):
     assert "strict-transport-security" not in response.headers
 
 
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+    ],
+)
+def test_chatbot_preflight_allows_local_vite_origins(test_client, origin):
+    response = test_client.options(
+        "/api/v1/chatbot/ask",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
+    assert response.headers["access-control-allow-credentials"] == "true"
+
+
+def test_chatbot_accepts_question_and_history_without_login(
+    test_client, monkeypatch
+):
+    monkeypatch.setattr(
+        "main.ask_university_chatbot",
+        lambda question, chat_history: {
+            "answer": f"Answered: {question}",
+            "sources": [],
+        },
+    )
+
+    response = test_client.post(
+        "/api/v1/chatbot/ask",
+        json={
+            "question": "What are the hostel rules?",
+            "chat_history": [
+                {"role": "user", "content": "Earlier question"}
+            ],
+        },
+        headers={"Origin": "http://localhost:5174"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == "Answered: What are the hostel rules?"
+    assert response.headers["access-control-allow-origin"] == (
+        "http://localhost:5174"
+    )
+
+
 def test_security_headers_allow_fastapi_api_documentation(test_client):
     response = test_client.get("/docs")
 

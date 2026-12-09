@@ -1,5 +1,6 @@
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
@@ -30,7 +31,7 @@ else:
 
     if not DB_USER or DB_PASSWORD is None:
         raise RuntimeError(
-            "DB_USER or DB_PASSWORD is missing from the .env file"
+            "DB_USER or DB_PASSWORD is missing from the environment."
         )
 
     DATABASE_URL = URL.create(
@@ -42,16 +43,23 @@ else:
         database=DB_NAME,
     )
 
-    CA_CERT_PATH = os.path.join(os.path.dirname(__file__), "ca.pem")
+    ca_cert_path = os.getenv("DB_SSL_CA_PATH", "").strip()
+    if not ca_cert_path and os.getenv("APP_ENV") == "production":
+        raise RuntimeError(
+            "DB_SSL_CA_PATH must point to the database CA certificate in production."
+        )
+    connect_args = {}
+    if ca_cert_path:
+        if not Path(ca_cert_path).is_file():
+            raise RuntimeError(
+                "DB_SSL_CA_PATH does not point to a readable CA certificate."
+            )
+        connect_args["ssl"] = {"ca": ca_cert_path}
 
     engine = create_engine(
         DATABASE_URL,
         pool_pre_ping=True,
-        connect_args={
-            "ssl": {
-                "ca": CA_CERT_PATH
-            }
-        },
+        connect_args=connect_args,
     )
 
 SessionLocal = sessionmaker(

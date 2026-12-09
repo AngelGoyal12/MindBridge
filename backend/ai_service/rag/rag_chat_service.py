@@ -1,14 +1,10 @@
 
-import os
-from groq import Groq
-
+from ai_service.groq_service import get_groq_client
 from .document_loader import build_knowledge_base
 from .retrieval_service import (
     retrieve_relevant_documents,
     identify_document_category
 )
-
-client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
 MODEL_NAME = "openai/gpt-oss-120b"
 
@@ -187,7 +183,7 @@ def ask_university_chatbot(
         )
     })
 
-    response = client.chat.completions.create(
+    response = get_groq_client().chat.completions.create(
         model=MODEL_NAME,
         messages=messages,
         temperature=0.2,

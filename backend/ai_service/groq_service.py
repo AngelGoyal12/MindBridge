@@ -1,24 +1,45 @@
 
 import os
 import json
+from functools import lru_cache
 from dotenv import load_dotenv
 from groq import Groq
 
 
 load_dotenv()
 
-api_key = os.getenv("GROQ_API_KEY")
-
-if not api_key:
-    raise ValueError("GROQ_API_KEY not found in environment")
-
-client = Groq(api_key=api_key)
-
 MODEL_NAME = "openai/gpt-oss-120b"
 
 
+@lru_cache(maxsize=4)
+def _client_for(api_key: str, timeout_seconds: float | None) -> Groq:
+    if timeout_seconds is None:
+        return Groq(api_key=api_key)
+    return Groq(api_key=api_key, timeout=timeout_seconds)
+
+
+def get_groq_client() -> Groq:
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is not configured.")
+    raw_timeout = os.getenv("MINDBRIDGE_AI_TIMEOUT_SECONDS", "").strip()
+    if not raw_timeout:
+        return _client_for(api_key, None)
+    try:
+        timeout_seconds = float(raw_timeout)
+    except ValueError as error:
+        raise RuntimeError(
+            "MINDBRIDGE_AI_TIMEOUT_SECONDS must be numeric."
+        ) from error
+    if not 1 <= timeout_seconds <= 60:
+        raise RuntimeError(
+            "MINDBRIDGE_AI_TIMEOUT_SECONDS must be between 1 and 60."
+        )
+    return _client_for(api_key, timeout_seconds)
+
+
 def test_groq_connection():
-    response = client.chat.completions.create(
+    response = get_groq_client().chat.completions.create(
         model=MODEL_NAME,
         messages=[
             {
@@ -65,7 +86,7 @@ Strict rules:
 Return readable plain text with clear headings and bullet points.
 """
 
-    response = client.chat.completions.create(
+    response = get_groq_client().chat.completions.create(
         model=MODEL_NAME,
         messages=[
             {
@@ -131,7 +152,7 @@ Strict rules:
 - Return valid JSON only. Do not use Markdown code fences.
 """
 
-    response = client.chat.completions.create(
+    response = get_groq_client().chat.completions.create(
         model=MODEL_NAME,
         messages=[
             {

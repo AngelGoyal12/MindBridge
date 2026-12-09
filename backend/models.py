@@ -183,6 +183,74 @@ class Case(Base):
         index=True,
     )
 
+    severity = Column(
+        String(20),
+        nullable=False,
+        default="unassessed",
+        server_default="unassessed",
+        index=True,
+    )
+    urgency = Column(
+        String(20),
+        nullable=False,
+        default="routine",
+        server_default="routine",
+    )
+    deadline_date = Column(Date, nullable=True, index=True)
+    priority_score = Column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    priority_level = Column(
+        String(20),
+        nullable=False,
+        default="low",
+        server_default="low",
+        index=True,
+    )
+    priority_updated_at = Column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=func.now(),
+    )
+    priority_assessment_status = Column(
+        String(30),
+        nullable=False,
+        default="legacy",
+        server_default="legacy",
+    )
+    priority_source = Column(
+        String(30),
+        nullable=False,
+        default="legacy",
+        server_default="legacy",
+    )
+    priority_confidence = Column(Float, nullable=True)
+    priority_explanation = Column(Text, nullable=True)
+    priority_input_hash = Column(String(64), nullable=True)
+    priority_assessed_at = Column(DateTime(timezone=True), nullable=True)
+    priority_override = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("0"),
+    )
+    manual_priority = Column(String(20), nullable=True)
+    urgent_escalated_at = Column(DateTime(timezone=True), nullable=True)
+    urgent_escalated_by_user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+    urgent_acknowledged_at = Column(DateTime(timezone=True), nullable=True)
+    urgent_acknowledged_by_user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+
     is_spam = Column(
         Boolean,
         nullable=False,
@@ -226,6 +294,77 @@ class Case(Base):
     )
 
 
+class CasePriorityAudit(Base):
+    __tablename__ = "case_priority_audits"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_id = Column(
+        Integer,
+        ForeignKey("cases.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    actor_user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=True,
+        index=True,
+    )
+    event_type = Column(String(40), nullable=False, index=True)
+    previous_score = Column(Integer, nullable=True)
+    new_score = Column(Integer, nullable=True)
+    previous_level = Column(String(20), nullable=True)
+    new_level = Column(String(20), nullable=True)
+    previous_manual_priority = Column(String(20), nullable=True)
+    new_manual_priority = Column(String(20), nullable=True)
+    previous_override = Column(Boolean, nullable=True)
+    new_override = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("0"),
+    )
+    reason = Column(Text, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        index=True,
+    )
+
+
+class CaseAIPriorityAssessment(Base):
+    __tablename__ = "case_ai_priority_assessments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_id = Column(
+        Integer,
+        ForeignKey("cases.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    actor_user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    input_hash = Column(String(64), nullable=False, index=True)
+    assessment_status = Column(String(30), nullable=False)
+    severity = Column(String(20), nullable=True)
+    urgency = Column(String(20), nullable=True)
+    priority_score = Column(Integer, nullable=True)
+    priority_level = Column(String(20), nullable=True)
+    confidence = Column(Float, nullable=True)
+    explanation = Column(Text, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        index=True,
+    )
+
+
 class Notification(Base):
     __tablename__ = "notifications"
 
@@ -252,6 +391,7 @@ class Notification(Base):
         unique=True,
         index=True,
     )
+    event_key = Column(String(64), nullable=True)
     is_read = Column(
         Boolean,
         nullable=False,
@@ -268,6 +408,7 @@ class Notification(Base):
     __table_args__ = (
         Index("ix_notifications_user_id_is_read", "user_id", "is_read"),
         Index("ix_notifications_user_id_created_at", "user_id", "created_at"),
+        Index("uq_notifications_event_key", "event_key", unique=True),
     )
 
 

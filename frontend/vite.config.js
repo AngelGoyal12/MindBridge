@@ -37,11 +37,12 @@ function productionContentSecurityPolicy(apiBaseUrl) {
     "form-action 'self'",
     "frame-ancestors 'none'",
     "object-src 'none'",
-    "script-src 'self'",
+    "script-src 'self' https://meet.jit.si",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob:",
-    `connect-src ${connectSources.join(' ')}`,
+    "frame-src 'self' https://meet.jit.si",
+    `connect-src ${connectSources.join(' ')} wss: https://meet.jit.si wss://meet.jit.si`,
   ].join('; ')
 }
 
@@ -49,6 +50,8 @@ function productionContentSecurityPolicy(apiBaseUrl) {
 export default defineConfig(({ mode }) => {
   const projectRoot = fileURLToPath(new URL('.', import.meta.url))
   const env = loadEnv(mode, projectRoot, 'VITE_')
+  const apiProxyTarget =
+    env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8000'
 
   return {
     plugins: [
@@ -75,8 +78,13 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         '/api': {
-          target: env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8000',
+          target: apiProxyTarget,
           changeOrigin: true,
+        },
+        '/ws': {
+          target: apiProxyTarget,
+          changeOrigin: true,
+          ws: true,
         },
       },
     },

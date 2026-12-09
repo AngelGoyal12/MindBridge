@@ -6,7 +6,7 @@ python-dotenv
 alembic
 pwdlib[argon2]
 email-validator
-scikit-learn
+scikit-learn==1.9.1
 joblib
 sentence-transformers==6.3.0
 groq

@@ -34,6 +34,7 @@ export function NotificationProvider({ children }) {
   const [readStateError, setReadStateError] = useState("");
   const [unreadCount, setUnreadCount] = useState(0);
   const requestSequence = useRef(0);
+  const seenNotificationIds = useRef({ ownerKey: "", ids: new Set() });
 
   const refresh = useCallback(async () => {
     if (!user) {
@@ -51,6 +52,15 @@ export function NotificationProvider({ children }) {
         getUnreadNotificationCount(),
       ]);
       if (requestId === requestSequence.current) {
+        if (seenNotificationIds.current.ownerKey !== userKey) {
+          seenNotificationIds.current = {
+            ownerKey: userKey,
+            ids: new Set(),
+          };
+        }
+        result.notifications.forEach((notification) => {
+          seenNotificationIds.current.ids.add(notification.id);
+        });
         setActivity({
           ownerKey: userKey,
           cases: result.cases,
@@ -75,6 +85,7 @@ export function NotificationProvider({ children }) {
       Promise.resolve().then(refresh);
     } else {
       requestSequence.current += 1;
+      seenNotificationIds.current = { ownerKey: "", ids: new Set() };
       Promise.resolve().then(() => {
         setActivity({ ownerKey: "", cases: [], items: [] });
         setUnreadCount(0);
@@ -87,6 +98,11 @@ export function NotificationProvider({ children }) {
   const handleIncomingNotification = useCallback(
     (notification) => {
       const normalized = normalizeNotification(notification);
+      if (seenNotificationIds.current.ownerKey !== userKey) {
+        seenNotificationIds.current = { ownerKey: userKey, ids: new Set() };
+      }
+      if (seenNotificationIds.current.ids.has(normalized.id)) return;
+      seenNotificationIds.current.ids.add(normalized.id);
       setActivity((current) => {
         const items =
           current.ownerKey === userKey ? current.items : [];

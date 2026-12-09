@@ -1,8 +1,15 @@
 
-from ai_service.gemini_service import test_gemini_connection
+import os
 
-try:
-    result = test_gemini_connection()
-    print(result)
-except Exception as e:
-    print("Gemini connection failed:", e)
+import pytest
+
+
+@pytest.mark.skipif(
+    os.getenv("MINDBRIDGE_RUN_EXTERNAL_AI_TESTS") != "1"
+    or not os.getenv("GEMINI_API_KEY"),
+    reason="External AI integration tests are opt-in.",
+)
+def test_gemini_connection():
+    from ai_service.gemini_service import test_gemini_connection as connect
+
+    assert "connected" in connect().lower()

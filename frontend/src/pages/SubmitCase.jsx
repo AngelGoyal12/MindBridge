@@ -71,6 +71,7 @@ export default function SubmitCase() {
 
     const [errors, setErrors] = useState({});
     const [submitted, setSubmitted] = useState(false);
+    const [submittedPriority, setSubmittedPriority] = useState(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [aiLoading, setAiLoading] = useState(false);
     const [aiSuggestion, setAiSuggestion] = useState(null);
@@ -162,7 +163,7 @@ async function handleSubmit(event) {
     try {
         setErrors((current) => ({ ...current, form: '' }));
 
-        await createCase({
+        const createdCase = await createCase({
             title: form.title.trim(),
             category: form.category,
             description: form.description.trim(),
@@ -173,6 +174,7 @@ async function handleSubmit(event) {
                     ? form.departmentConsentFields
                     : [],
         });
+        setSubmittedPriority(createdCase);
         await refreshNotifications();
 
         setSubmitted(true);
@@ -199,6 +201,17 @@ async function handleSubmit(event) {
                     <p>
                     Your concern has been submitted successfully. You can return
                     to your dashboard to continue.
+                    </p>
+                    <p className="submission-priority" role="status">
+                        Priority:{" "}
+                        <strong>
+                            {submittedPriority?.priority_level === "awaiting_review"
+                                ? "Awaiting staff review"
+                                : submittedPriority?.priority_level || "Awaiting staff review"}
+                        </strong>
+                        {submittedPriority?.priority_score != null
+                            ? ` · ${submittedPriority.priority_score}/100`
+                            : ""}
                     </p>
                     <div className="success-summary">
                         <span>Concern title</span>

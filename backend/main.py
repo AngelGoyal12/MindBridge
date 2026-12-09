@@ -60,7 +60,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import func, or_
+from sqlalchemy import and_, case as sql_case, func, or_, text
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -109,8 +109,25 @@ from notifications import (
     commit_and_deliver_notifications,
     create_notification,
     deadline_reminder_loop,
+    notify_case_submitted,
+    notify_case_resolved,
     notify_department_staff,
+    notify_priority_audit_events,
     router as notifications_router,
+)
+from priority_service import (
+    acknowledge_safety_escalation,
+    assess_case_priority_with_ai,
+    effective_priority_level_expression,
+    is_active_safety_escalation,
+    priority_recalculation_interval,
+    priority_response_fields,
+    recalculate_case_priority,
+    recalculate_related_unresolved_cases,
+    remove_manual_priority,
+    run_priority_recalculation,
+    set_manual_priority,
+    trigger_safety_escalation,
 )
 from video_consultation import router as video_consultation_router
 
@@ -161,26 +178,43 @@ logger = logging.getLogger(__name__)
 
 
 _deadline_reminder_task = None
+_priority_recalculation_task = None
 
 
 @app.on_event("startup")
 async def start_notification_reminders():
-    global _deadline_reminder_task
+    global _deadline_reminder_task, _priority_recalculation_task
     if os.getenv("MINDBRIDGE_TESTING") == "1":
         return
     _deadline_reminder_task = asyncio.create_task(deadline_reminder_loop())
+    _priority_recalculation_task = asyncio.create_task(
+        priority_recalculation_loop()
+    )
 
 
 @app.on_event("shutdown")
 async def stop_notification_reminders():
-    global _deadline_reminder_task
-    if _deadline_reminder_task is not None:
-        _deadline_reminder_task.cancel()
+    global _deadline_reminder_task, _priority_recalculation_task
+    for task in (_deadline_reminder_task, _priority_recalculation_task):
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+    _deadline_reminder_task = None
+    _priority_recalculation_task = None
+
+
+async def priority_recalculation_loop():
+    interval = priority_recalculation_interval()
+    while True:
         try:
-            await _deadline_reminder_task
-        except asyncio.CancelledError:
-            pass
-        _deadline_reminder_task = None
+            updated = await asyncio.to_thread(run_priority_recalculation)
+            logger.info("Recalculated priority for %s active cases.", updated)
+        except Exception:
+            logger.exception("Failed to recalculate active case priorities.")
+        await asyncio.sleep(interval)
 
 
 @app.exception_handler(RequestValidationError)
@@ -302,6 +336,11 @@ DEFAULT_FRONTEND_ORIGINS = {
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 }
+LOCAL_DEVELOPMENT_ORIGINS = {
+    *DEFAULT_FRONTEND_ORIGINS,
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+}
 configured_origins = os.getenv("FRONTEND_ORIGINS")
 FRONTEND_ORIGINS = (
     {
@@ -310,12 +349,14 @@ FRONTEND_ORIGINS = (
         if origin.strip()
     }
     if configured_origins is not None
-    else DEFAULT_FRONTEND_ORIGINS
+    else set(DEFAULT_FRONTEND_ORIGINS)
 )
 if not FRONTEND_ORIGINS or "*" in FRONTEND_ORIGINS:
     raise RuntimeError(
         "FRONTEND_ORIGINS must contain explicit trusted web origins."
     )
+if os.getenv("APP_ENV", "development").strip().lower() != "production":
+    FRONTEND_ORIGINS.update(LOCAL_DEVELOPMENT_ORIGINS)
 
 app.add_middleware(
     CORSMiddleware,
@@ -378,6 +419,16 @@ CaseStatus = Literal[
     "resolved",
     "closed",
 ]
+PriorityLevel = Literal["critical", "high", "medium", "low"]
+PriorityFilter = Literal[
+    "critical",
+    "high",
+    "medium",
+    "low",
+    "awaiting_review",
+]
+CaseSeverity = Literal["unassessed", "low", "medium", "high", "critical"]
+CaseUrgency = Literal["routine", "soon", "urgent", "immediate"]
 DepartmentIdentityConsentRecipient = "assigned department"
 DepartmentIdentityConsentPurpose = "Department response"
 DepartmentIdentityConsentScope = "Student name and contact details"
@@ -431,6 +482,44 @@ class CaseUpdate(BaseModel):
         default=None, min_length=10, max_length=5000
     )
     status: Optional[CaseStatus] = None
+
+
+class CasePriorityInputs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    severity: CaseSeverity | None = None
+    urgency: CaseUrgency | None = None
+    deadline_date: date | None = None
+    reason: str = Field(min_length=2, max_length=1000)
+
+    @model_validator(mode="after")
+    def reject_null_classifications(self):
+        if (
+            "severity" in self.model_fields_set
+            and self.severity is None
+        ):
+            raise ValueError("Severity cannot be null; use 'unassessed'.")
+        if "urgency" in self.model_fields_set and self.urgency is None:
+            raise ValueError("Urgency cannot be null; use 'routine'.")
+        return self
+
+
+class ManualPriorityUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    priority_level: PriorityLevel
+    reason: str = Field(min_length=2, max_length=1000)
+
+
+class PriorityActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=2, max_length=1000)
+
+
+class SafetyEscalationRequest(PriorityActionRequest):
+    verified: Literal[True]
+
 
 class CaseAssignmentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -689,6 +778,7 @@ def case_to_dict(case, viewer=None):
     if is_owner:
         data["description"] = case.description
         data["identity_mode"] = case.identity_mode
+        data.update(priority_response_fields(case))
 
     return data
 
@@ -843,6 +933,7 @@ def coordinator_case_to_dict(db: Session, case):
             student.department if student is not None else None
         ),
         "created_at": case.created_at,
+        **priority_response_fields(case),
         "progress_updates": get_case_progress_updates(db, case.id),
     }
 
@@ -865,6 +956,7 @@ def department_case_to_dict(db: Session, case):
         "department_consent": consent,
         "coordinator_available": case.assigned_coordinator_id is not None,
         "created_at": case.created_at,
+        **priority_response_fields(case),
     }
     if student is not None and consent["active"]:
         if "name" in consent_fields:
@@ -940,6 +1032,7 @@ def admin_case_to_dict(db: Session, case, coordinator_email=None):
         "spam_confidence": case.spam_confidence,
         "routing_status": case.routing_status,
         "ai_review_reason": case.ai_review_reason,
+        **priority_response_fields(case),
     }
 
 
@@ -966,6 +1059,12 @@ def home():
         "message": "Welcome to MindBridge API!",
         "status": "running",
     }
+
+
+@app.get("/health")
+def health_check(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    return {"status": "ok"}
 
 
 
@@ -1522,14 +1621,33 @@ def create_case(
     _: None = Depends(require_csrf_token),
 ):
 
-    ai_result = analyze_case(
-    title=case.title,
-    description=case.description,
-    submitted_category=case.category,
-    model=ai_model,
-    vectorizer=ai_vectorizer,
-    provisioned_departments=get_provisioned_departments(db),
-    )
+    provisioned_departments = get_provisioned_departments(db)
+    try:
+        ai_result = analyze_case(
+            title=case.title,
+            description=case.description,
+            submitted_category=case.category,
+            model=ai_model,
+            vectorizer=ai_vectorizer,
+            provisioned_departments=provisioned_departments,
+        )
+    except Exception as error:
+        logger.error(
+            "Local case analysis failed; preserving the new case for staff review (%s).",
+            type(error).__name__,
+        )
+        ai_result = {
+            "ai_category": None,
+            "recommended_department": None,
+            "priority": "awaiting_review",
+            "is_spam": False,
+            "spam_confidence": None,
+            "ai_confidence": None,
+            "routing_status": "pending_review",
+            "ai_review_reason": (
+                "Local case analysis unavailable; staff review is required."
+            ),
+        }
 
     new_case = models.Case(
         student_id=current_user.id,
@@ -1540,9 +1658,13 @@ def create_case(
         description=case.description,
         status="submitted",
         identity_mode=case.identity_mode,
+        priority="awaiting_review",
+        priority_score=None,
+        priority_level="awaiting_review",
+        priority_assessment_status="awaiting_ai",
+        priority_source="awaiting_ai",
 
         # AI-generated fields
-        priority=ai_result["priority"],
         is_spam=ai_result["is_spam"],
         spam_confidence=ai_result["spam_confidence"],
         ai_confidence=ai_result["ai_confidence"],
@@ -1605,16 +1727,26 @@ def create_case(
             message="Your case was submitted successfully.",
         )
     )
-    submission_notification = create_notification(
+    db.commit()
+    db.refresh(new_case)
+
+    priority_audits: list[models.CasePriorityAudit] = []
+    assess_case_priority_with_ai(
         db,
-        current_user.id,
-        "Complaint submitted",
-        "Your complaint was submitted successfully.",
-        "case_submitted",
-        new_case.id,
-        commit=False,
+        new_case,
+        reason="case_created",
+        audit_events=priority_audits,
     )
-    commit_and_deliver_notifications(db, [submission_notification])
+    recalculate_related_unresolved_cases(
+        db,
+        new_case,
+        reason="related_case_created",
+        audit_events=priority_audits,
+    )
+    db.commit()
+
+    notify_case_submitted(db, new_case)
+    notify_priority_audit_events(db, priority_audits)
     db.refresh(new_case)
 
     return student_case_to_dict(db, new_case, current_user)
@@ -2155,11 +2287,102 @@ def get_authorized_departments(
     return get_provisioned_departments(db)
 
 
+def priority_ordered_cases(query):
+    active_escalation = and_(
+        models.Case.urgent_escalated_at.is_not(None),
+        models.Case.status.notin_(("resolved", "closed")),
+    )
+    effective_priority_level = effective_priority_level_expression()
+    level_order = sql_case(
+        (effective_priority_level == "critical", 0),
+        (effective_priority_level == "high", 1),
+        (effective_priority_level == "medium", 2),
+        (effective_priority_level == "low", 3),
+        (effective_priority_level == "awaiting_review", 4),
+        else_=5,
+    )
+    unresolved_order = sql_case(
+        (models.Case.status.in_(("resolved", "closed")), 1),
+        else_=0,
+    )
+    return query.order_by(
+        sql_case((active_escalation, 0), else_=1),
+        level_order,
+        models.Case.priority_score.desc(),
+        unresolved_order,
+        models.Case.created_at.asc(),
+        models.Case.id.asc(),
+    )
+
+
+def build_priority_statistics(query):
+    effective_priority_level = effective_priority_level_expression()
+    counts = query.with_entities(
+        func.count(models.Case.id),
+        func.sum(
+            sql_case((effective_priority_level == "critical", 1), else_=0)
+        ),
+        func.sum(
+            sql_case((effective_priority_level == "high", 1), else_=0)
+        ),
+        func.sum(
+            sql_case((effective_priority_level == "medium", 1), else_=0)
+        ),
+        func.sum(
+            sql_case((effective_priority_level == "low", 1), else_=0)
+        ),
+        func.sum(
+            sql_case(
+                (
+                    and_(
+                        models.Case.urgent_escalated_at.is_not(None),
+                        models.Case.status.notin_(("resolved", "closed")),
+                    ),
+                    1,
+                ),
+                else_=0,
+            )
+        ),
+        func.sum(
+            sql_case(
+                (models.Case.status.notin_(("resolved", "closed")), 1),
+                else_=0,
+            )
+        ),
+        func.sum(
+            sql_case(
+                (effective_priority_level == "awaiting_review", 1),
+                else_=0,
+            )
+        ),
+    ).one()
+    today = datetime.now(
+        timezone(timedelta(hours=5, minutes=30))
+    ).date()
+    overdue = query.filter(
+        models.Case.status.notin_(("resolved", "closed")),
+        models.Case.deadline_date.is_not(None),
+        models.Case.deadline_date < today,
+    ).count()
+    return {
+        "total_cases": int(counts[0] or 0),
+        "critical": int(counts[1] or 0),
+        "high": int(counts[2] or 0),
+        "medium": int(counts[3] or 0),
+        "low": int(counts[4] or 0),
+        "overdue": overdue,
+        "unresolved": int(counts[6] or 0),
+        "urgent_escalations": int(counts[5] or 0),
+        "awaiting_review": int(counts[7] or 0),
+    }
+
+
 @app.get("/api/v1/admin/cases")
 def get_admin_cases(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
     spam_filter: str = Query(default="all", pattern="^(all|spam|genuine)$"),
+    priority_level: PriorityFilter | None = None,
     db: Session = Depends(get_db),
     _: models.User = Depends(require_roles(Role.ADMIN.value)),
 ):
@@ -2171,9 +2394,13 @@ def get_admin_cases(
     elif spam_filter == "genuine":
         query = query.filter(models.Case.is_spam.is_(False))
 
+    if priority_level is not None:
+        query = query.filter(
+            effective_priority_level_expression() == priority_level
+        )
+
     cases = (
-        query
-        .order_by(models.Case.created_at.desc())
+        priority_ordered_cases(query)
         .offset(skip)
         .limit(limit)
         .all()
@@ -2199,6 +2426,254 @@ def get_admin_cases(
             coordinator_emails.get(case.assigned_coordinator_id),
         )
         for case in cases
+    ]
+
+
+@app.get("/api/v1/admin/cases/priority-statistics")
+def get_admin_priority_statistics(
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_roles(Role.ADMIN.value)),
+):
+    return build_priority_statistics(db.query(models.Case))
+
+
+@app.get("/api/v1/admin/cases/{case_id}")
+def get_admin_case(
+    case_id: int,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_roles(Role.ADMIN.value)),
+):
+    case = (
+        db.query(models.Case)
+        .filter(models.Case.id == case_id)
+        .first()
+    )
+    if case is None:
+        raise HTTPException(status_code=404, detail="Case not found.")
+    coordinator_email = None
+    if case.assigned_coordinator_id is not None:
+        coordinator_email = (
+            db.query(models.User.email)
+            .filter(models.User.id == case.assigned_coordinator_id)
+            .scalar()
+        )
+    return admin_case_to_dict(db, case, coordinator_email)
+
+
+def get_priority_action_case(
+    db: Session,
+    case_id: int,
+    current_user: models.User,
+):
+    query = db.query(models.Case).filter(models.Case.id == case_id)
+    if current_user.role == Role.COORDINATOR.value:
+        query = query.filter(
+            models.Case.assigned_coordinator_id == current_user.id
+        )
+    case = query.with_for_update().first()
+    if case is None:
+        raise HTTPException(status_code=404, detail="Case not found.")
+    return case
+
+
+@app.patch("/api/v1/cases/{case_id}/priority-inputs")
+def update_case_priority_inputs(
+    case_id: int,
+    payload: CasePriorityInputs,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        require_roles(Role.ADMIN.value, Role.COORDINATOR.value)
+    ),
+    _: None = Depends(require_csrf_token),
+):
+    case = get_priority_action_case(db, case_id, current_user)
+    priority_audits: list[models.CasePriorityAudit] = []
+    fields = payload.model_fields_set - {"reason"}
+    if not fields:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide at least one priority input to update.",
+        )
+    if "severity" in fields and payload.severity is not None:
+        case.severity = payload.severity
+    if "urgency" in fields and payload.urgency is not None:
+        case.urgency = payload.urgency
+    if "severity" in fields or "urgency" in fields:
+        case.priority_assessment_status = "staff_assessed"
+        case.priority_confidence = None
+        case.priority_explanation = (
+            "Severity and urgency were verified by authorized staff."
+        )
+    if "deadline_date" in fields:
+        case.deadline_date = payload.deadline_date
+    recalculate_case_priority(
+        db,
+        case,
+        actor_user_id=current_user.id,
+        reason=payload.reason,
+        event_type=(
+            "staff_assessment"
+            if "severity" in fields or "urgency" in fields
+            else "deadline_update"
+        ),
+        force_audit=True,
+        audit_events=priority_audits,
+    )
+    db.commit()
+    notify_priority_audit_events(db, priority_audits)
+    db.refresh(case)
+    return {"case": priority_response_fields(case)}
+
+
+@app.patch("/api/v1/admin/cases/{case_id}/priority")
+def update_manual_case_priority(
+    case_id: int,
+    payload: ManualPriorityUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        require_roles(Role.ADMIN.value)
+    ),
+    _: None = Depends(require_csrf_token),
+):
+    case = get_priority_action_case(db, case_id, current_user)
+    priority_audits: list[models.CasePriorityAudit] = []
+    set_manual_priority(
+        db,
+        case,
+        payload.priority_level,
+        actor_user_id=current_user.id,
+        reason=payload.reason,
+        audit_events=priority_audits,
+    )
+    db.commit()
+    notify_priority_audit_events(db, priority_audits)
+    db.refresh(case)
+    return {"case": priority_response_fields(case)}
+
+
+@app.delete("/api/v1/admin/cases/{case_id}/priority")
+def clear_manual_case_priority(
+    case_id: int,
+    payload: PriorityActionRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        require_roles(Role.ADMIN.value)
+    ),
+    _: None = Depends(require_csrf_token),
+):
+    case = get_priority_action_case(db, case_id, current_user)
+    if not case.priority_override:
+        raise HTTPException(
+            status_code=409,
+            detail="This case does not have a manual priority override.",
+        )
+    priority_audits: list[models.CasePriorityAudit] = []
+    remove_manual_priority(
+        db,
+        case,
+        actor_user_id=current_user.id,
+        reason=payload.reason,
+        audit_events=priority_audits,
+    )
+    db.commit()
+    notify_priority_audit_events(db, priority_audits)
+    db.refresh(case)
+    return {"case": priority_response_fields(case)}
+
+
+@app.post("/api/v1/cases/{case_id}/urgent-escalation")
+def create_case_safety_escalation(
+    case_id: int,
+    payload: SafetyEscalationRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        require_roles(Role.ADMIN.value, Role.COORDINATOR.value)
+    ),
+    _: None = Depends(require_csrf_token),
+):
+    case = get_priority_action_case(db, case_id, current_user)
+    priority_audits: list[models.CasePriorityAudit] = []
+    try:
+        trigger_safety_escalation(
+            db,
+            case,
+            actor_user_id=current_user.id,
+            reason=payload.reason,
+            audit_events=priority_audits,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    db.commit()
+    notify_priority_audit_events(db, priority_audits)
+    db.refresh(case)
+    return {"case": priority_response_fields(case)}
+
+
+@app.post("/api/v1/cases/{case_id}/urgent-escalation/acknowledge")
+def acknowledge_case_safety_escalation(
+    case_id: int,
+    payload: PriorityActionRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        require_roles(Role.ADMIN.value, Role.COORDINATOR.value)
+    ),
+    _: None = Depends(require_csrf_token),
+):
+    case = get_priority_action_case(db, case_id, current_user)
+    try:
+        acknowledge_safety_escalation(
+            db,
+            case,
+            actor_user_id=current_user.id,
+            reason=payload.reason,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    db.commit()
+    db.refresh(case)
+    return {"case": priority_response_fields(case)}
+
+
+@app.get("/api/v1/cases/{case_id}/priority-history")
+def get_case_priority_history(
+    case_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        require_roles(Role.ADMIN.value, Role.COORDINATOR.value)
+    ),
+):
+    case = get_priority_action_case(db, case_id, current_user)
+    history = (
+        db.query(models.CasePriorityAudit, models.User.name)
+        .outerjoin(
+            models.User,
+            models.User.id == models.CasePriorityAudit.actor_user_id,
+        )
+        .filter(models.CasePriorityAudit.case_id == case.id)
+        .order_by(
+            models.CasePriorityAudit.created_at.asc(),
+            models.CasePriorityAudit.id.asc(),
+        )
+        .all()
+    )
+    return [
+        {
+            "id": audit.id,
+            "event_type": audit.event_type,
+            "previous_score": audit.previous_score,
+            "new_score": audit.new_score,
+            "previous_level": audit.previous_level,
+            "new_level": audit.new_level,
+            "previous_manual_priority": audit.previous_manual_priority,
+            "new_manual_priority": audit.new_manual_priority,
+            "previous_override": audit.previous_override,
+            "new_override": audit.new_override,
+            "reason": audit.reason,
+            "actor_user_id": audit.actor_user_id,
+            "actor_name": actor_name,
+            "created_at": audit.created_at,
+        }
+        for audit, actor_name in history
     ]
 
 
@@ -2278,6 +2753,7 @@ def get_assigned_cases(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=10, ge=1, le=100),
     status: Optional[CaseStatus] = None,
+    priority_level: PriorityFilter | None = None,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(
         require_roles(Role.COORDINATOR.value)
@@ -2290,9 +2766,13 @@ def get_assigned_cases(
     if status is not None:
         query = query.filter(models.Case.status == status)
 
+    if priority_level is not None:
+        query = query.filter(
+            effective_priority_level_expression() == priority_level
+        )
+
     cases = (
-        query
-        .order_by(models.Case.created_at.desc())
+        priority_ordered_cases(query)
         .offset(skip)
         .limit(limit)
         .all()
@@ -2301,6 +2781,19 @@ def get_assigned_cases(
     # Query is scoped to this coordinator's assignments; protected text and
     # student identity are omitted from the response.
     return [coordinator_case_to_dict(db, case) for case in cases]
+
+
+@app.get("/api/v1/coordinator/cases/priority-statistics")
+def get_coordinator_priority_statistics(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(
+        require_roles(Role.COORDINATOR.value)
+    ),
+):
+    query = db.query(models.Case).filter(
+        models.Case.assigned_coordinator_id == current_user.id
+    )
+    return build_priority_statistics(query)
 
 
 @app.get("/api/v1/coordinator/cases/{case_id}")
@@ -2364,9 +2857,18 @@ def update_assigned_case_status(
                 ),
             )
 
+    priority_audits: list[models.CasePriorityAudit] = []
+    resolution_update = None
     if case.status != payload.status:
         previous_status = case.status
         case.status = payload.status
+        recalculate_related_unresolved_cases(
+            db,
+            case,
+            actor_user_id=current_user.id,
+            reason=f"case_status_changed:{payload.status}",
+            audit_events=priority_audits,
+        )
         if payload.status == "closed":
             update_type = "closure"
             title = "Case closed"
@@ -2378,15 +2880,14 @@ def update_assigned_case_status(
                 "in_progress": "Case in progress",
             }[payload.status]
             message = title + "."
-        db.add(
-            models.CaseProgressUpdate(
-                case_id=case.id,
-                author_user_id=current_user.id,
-                update_type=update_type,
-                title=title,
-                message=message,
-            )
+        resolution_update = models.CaseProgressUpdate(
+            case_id=case.id,
+            author_user_id=current_user.id,
+            update_type=update_type,
+            title=title,
+            message=message,
         )
+        db.add(resolution_update)
         if case.student_id is not None:
             status_notification = create_notification(
                 db,
@@ -2406,6 +2907,9 @@ def update_assigned_case_status(
             db.commit()
     else:
         db.commit()
+    notify_priority_audit_events(db, priority_audits)
+    if resolution_update is not None and payload.status == "closed":
+        notify_case_resolved(db, case)
     db.refresh(case)
 
     return {
@@ -2533,15 +3037,22 @@ def decide_coordinator_action_request(
 def get_department_cases(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
+    priority_level: PriorityFilter | None = None,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(
         require_roles(Role.DEPARTMENT_STAFF.value)
     ),
 ):
+    query = db.query(models.Case).filter(
+        models.Case.department == current_user.department
+    )
+    if priority_level is not None:
+        query = query.filter(
+            effective_priority_level_expression() == priority_level
+        )
+
     cases = (
-        db.query(models.Case)
-        .filter(models.Case.department == current_user.department)
-        .order_by(models.Case.created_at.desc())
+        priority_ordered_cases(query)
         .offset(skip)
         .limit(limit)
         .all()

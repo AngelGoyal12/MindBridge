@@ -1,7 +1,7 @@
 // import CoordinatorAIInsights from "../components/CoordinatorAIInsights";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { NavLink, useSearchParams } from "react-router-dom";
 import CoordinatorCaseActionPlan from "../components/CoordinatorCaseActionPlan";
-import { NavLink } from "react-router-dom";
 import CaseTaskManager from "../components/CaseTaskManager";
 import DepartmentTaskDashboard from "../components/DepartmentTaskDashboard";
 import MessageCenter from "../components/MessageCenter";
@@ -13,20 +13,29 @@ import {
 import {
   assignCoordinator,
   assignDepartment,
+  getAdminCase,
   getAdminCases,
+  updateAdminCasePriority,
+  removeAdminCasePriorityOverride,
+  updateCasePriorityInputs,
+  triggerCaseSafetyEscalation,
+  acknowledgeCaseSafetyEscalation,
   markCaseAsGenuine,
   getAdminTasks,
   getAuthorizedDepartments,
   createCoordinatorProgressUpdate,
   createDepartmentActionRequest,
   getCoordinatorCases,
+  getCoordinatorCase,
   getSimilarCases,
   getCoordinatorActionRequests,
   getCoordinatorTasks,
   getDepartmentCases,
+  getDepartmentCase,
   decideCoordinatorActionRequest,
   updateCoordinatorCaseStatus,
 } from "../services/caseService";
+import { chooseSelectedCaseId } from "../services/caseNavigation";
 import AdminAnalyticsOverview from "../components/AdminAnalyticsOverview";
 import CoordinatorAnalyticsOverview from "../components/CoordinatorAnalyticsOverview";
 
@@ -39,6 +48,357 @@ const labels = {
   department_staff: "Department Staff workspace",
 };
 
+const priorityLevels = ["critical", "high", "medium", "low"];
+const priorityFilters = [...priorityLevels, "awaiting_review"];
+
+function PriorityBadge({ level }) {
+  const labels = {
+    critical: "CRITICAL",
+    high: "HIGH",
+    medium: "MEDIUM",
+    low: "LOW",
+    awaiting_review: "AWAITING REVIEW",
+  };
+  const value = String(level || "awaiting_review");
+  return (
+    <span className={`priority-badge priority-${value}`}>
+      {labels[value] || "AWAITING REVIEW"}
+    </span>
+  );
+}
+
+function prioritySourceLabel(caseItem) {
+  if (caseItem.priority_override || caseItem.priority_source === "manual_override") {
+    return "Staff override";
+  }
+  if (caseItem.priority_source === "ai") return "AI recommendation";
+  if (caseItem.priority_source === "staff_assessed") return "Staff assessed";
+  if (caseItem.priority_source === "verified_safety") {
+    return "Verified safety escalation";
+  }
+  return "";
+}
+
+function CasePriorityPanel({
+  caseItem,
+  role,
+  onUpdate,
+  onFeedback,
+  onPriorityChanged,
+}) {
+  const [severity, setSeverity] = useState(caseItem.severity || "unassessed");
+  const [urgency, setUrgency] = useState(caseItem.urgency || "routine");
+  const [deadlineDate, setDeadlineDate] = useState(caseItem.deadline_date || "");
+  const [inputReason, setInputReason] = useState("");
+  const [manualPriority, setManualPriority] = useState(
+    caseItem.manual_priority || caseItem.priority_level || "low",
+  );
+  const [manualReason, setManualReason] = useState("");
+  const [safetyReason, setSafetyReason] = useState("");
+  const [verifiedImmediateConcern, setVerifiedImmediateConcern] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const unresolved = !["resolved", "closed"].includes(caseItem.status);
+  const dueLabel = {
+    none: "No case deadline",
+    upcoming: "Deadline upcoming",
+    due_today: "Due today",
+    overdue: "Overdue",
+  }[caseItem.deadline_status] || "Deadline unavailable";
+
+  function applyPriorityUpdate(updatedCase) {
+    onUpdate({ ...caseItem, ...updatedCase });
+    setSeverity(updatedCase.severity || "unassessed");
+    setUrgency(updatedCase.urgency || "routine");
+    setDeadlineDate(updatedCase.deadline_date || "");
+    setManualPriority(
+      updatedCase.manual_priority || updatedCase.priority_level || "low",
+    );
+  }
+
+  async function saveInputs() {
+    if (saving || inputReason.trim().length < 2) return;
+    setSaving(true);
+    try {
+      const result = await updateCasePriorityInputs(caseItem.id, {
+        severity,
+        urgency,
+        deadline_date: deadlineDate || null,
+        reason: inputReason.trim(),
+      });
+      applyPriorityUpdate(result.case);
+      onPriorityChanged();
+      setInputReason("");
+      onFeedback(`Priority inputs saved for case ${caseItem.id}.`);
+    } catch (error) {
+      onFeedback("", error.message || "Could not update priority inputs.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveManualPriority() {
+    if (saving || manualReason.trim().length < 2) return;
+    setSaving(true);
+    try {
+      const result = await updateAdminCasePriority(
+        caseItem.id,
+        manualPriority,
+        manualReason.trim(),
+      );
+      applyPriorityUpdate(result.case);
+      onPriorityChanged();
+      setManualReason("");
+      onFeedback(`Manual priority saved for case ${caseItem.id}.`);
+    } catch (error) {
+      onFeedback("", error.message || "Could not set manual priority.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function clearManualPriority() {
+    if (saving || manualReason.trim().length < 2) return;
+    setSaving(true);
+    try {
+      const result = await removeAdminCasePriorityOverride(
+        caseItem.id,
+        manualReason.trim(),
+      );
+      applyPriorityUpdate(result.case);
+      onPriorityChanged();
+      setManualReason("");
+      onFeedback(`Manual priority removed for case ${caseItem.id}.`);
+    } catch (error) {
+      onFeedback("", error.message || "Could not remove manual priority.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function changeSafetyState(acknowledge) {
+    if (saving || safetyReason.trim().length < 2) return;
+    setSaving(true);
+    try {
+      const result = acknowledge
+        ? await acknowledgeCaseSafetyEscalation(caseItem.id, safetyReason.trim())
+        : await triggerCaseSafetyEscalation(caseItem.id, safetyReason.trim());
+      applyPriorityUpdate(result.case);
+      onPriorityChanged();
+      setSafetyReason("");
+      setVerifiedImmediateConcern(false);
+      onFeedback(
+        acknowledge
+          ? `Safety escalation acknowledged for case ${caseItem.id}.`
+          : `Verified urgent escalation recorded for case ${caseItem.id}.`,
+      );
+    } catch (error) {
+      onFeedback("", error.message || "Could not update safety escalation.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section
+      className={`case-priority-panel${caseItem.urgent_escalated ? " case-priority-urgent" : ""}`}
+      aria-label={`Priority information for case ${caseItem.id}`}
+    >
+      <div className="case-priority-heading">
+        <div>
+          <span className="section-overline">CASE PRIORITY</span>
+          <div className="case-priority-value">
+            <PriorityBadge level={caseItem.priority_level} />
+            <strong>
+              {caseItem.priority_score == null
+                ? "Pending review"
+                : `${caseItem.priority_score}/100`}
+            </strong>
+          </div>
+        </div>
+        {caseItem.priority_override && (
+          <span className="priority-override-indicator">
+            Manual override
+          </span>
+        )}
+      </div>
+
+      {caseItem.urgent_escalated && (
+        <p className="urgent-case-indicator" role="status">
+          Verified immediate safety escalation
+          {caseItem.urgent_acknowledged ? " · Acknowledged" : " · Needs acknowledgement"}
+        </p>
+      )}
+
+      {caseItem.priority_assessment_status === "awaiting_review" && (
+        <p className="priority-review-indicator" role="status">
+          AI assessment is unavailable or uncertain. Staff review is required.
+        </p>
+      )}
+      {caseItem.priority_explanation && (
+        <p className="priority-explanation">
+          <strong>Assessment:</strong> {caseItem.priority_explanation}
+          {caseItem.priority_confidence != null && (
+            <span>
+              {" "}AI confidence: {Math.round(caseItem.priority_confidence * 100)}%
+            </span>
+          )}
+        </p>
+      )}
+
+      <dl className="case-priority-meta">
+        <div><dt>Severity</dt><dd>{(caseItem.severity || "unassessed").replaceAll("_", " ")}</dd></div>
+        <div><dt>Created</dt><dd>{statusTimestamp(caseItem.created_at)}</dd></div>
+        <div><dt>Waiting</dt><dd>{caseItem.waiting_days ?? 0} days</dd></div>
+        <div><dt>Deadline</dt><dd className={caseItem.deadline_status === "overdue" ? "priority-overdue" : ""}>{dueLabel}</dd></div>
+      </dl>
+
+      {unresolved && (
+        <details className="priority-controls">
+          <summary>Review severity, urgency, and deadline</summary>
+          <div className="priority-control-grid">
+            <label className="field-group">
+              Human-verified severity
+              <select value={severity} onChange={(event) => setSeverity(event.target.value)}>
+                {["unassessed", "low", "medium", "high", "critical"].map((item) => (
+                  <option key={item} value={item}>{item.replaceAll("_", " ")}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field-group">
+              Human-verified urgency
+              <select value={urgency} onChange={(event) => setUrgency(event.target.value)}>
+                {["routine", "soon", "urgent", "immediate"].map((item) => (
+                  <option key={item} value={item}>{item.replaceAll("_", " ")}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field-group">
+              Case deadline
+              <input
+                type="date"
+                value={deadlineDate}
+                onChange={(event) => setDeadlineDate(event.target.value)}
+              />
+            </label>
+          </div>
+          <label className="field-group">
+            Review reason
+            <textarea
+              minLength={2}
+              maxLength={1000}
+              value={inputReason}
+              onChange={(event) => setInputReason(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={saving || inputReason.trim().length < 2}
+            onClick={saveInputs}
+          >
+            {saving ? "Saving..." : "Save verified inputs"}
+          </button>
+        </details>
+      )}
+
+      {role === "admin" && unresolved && (
+        <details className="priority-controls">
+          <summary>Administrator priority override</summary>
+          <label className="field-group">
+            Manual priority level
+            <select
+              value={manualPriority}
+              onChange={(event) => setManualPriority(event.target.value)}
+            >
+              {priorityLevels.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field-group">
+            Reason
+            <textarea
+              minLength={2}
+              maxLength={1000}
+              value={manualReason}
+              onChange={(event) => setManualReason(event.target.value)}
+            />
+          </label>
+          <div className="priority-action-row">
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={saving || manualReason.trim().length < 2}
+              onClick={saveManualPriority}
+            >
+              {saving ? "Saving..." : "Set manual priority"}
+            </button>
+            {caseItem.priority_override && (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={saving || manualReason.trim().length < 2}
+                onClick={clearManualPriority}
+              >
+                Remove override
+              </button>
+            )}
+          </div>
+        </details>
+      )}
+
+      {unresolved && (
+        <details className="priority-controls priority-safety-controls">
+          <summary>{caseItem.urgent_escalated ? "Safety escalation" : "Urgent safety escalation"}</summary>
+          {!caseItem.urgent_escalated && (
+            <label className="priority-verification">
+              <input
+                type="checkbox"
+                checked={verifiedImmediateConcern}
+                onChange={(event) => setVerifiedImmediateConcern(event.target.checked)}
+              />
+              I have verified an immediate safety concern.
+            </label>
+          )}
+          <label className="field-group">
+            {caseItem.urgent_escalated ? "Acknowledgement note" : "Verification note"}
+            <textarea
+              minLength={2}
+              maxLength={1000}
+              value={safetyReason}
+              onChange={(event) => setSafetyReason(event.target.value)}
+            />
+          </label>
+          {caseItem.urgent_escalated && !caseItem.urgent_acknowledged ? (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={saving || safetyReason.trim().length < 2}
+              onClick={() => changeSafetyState(true)}
+            >
+              {saving ? "Saving..." : "Acknowledge escalation"}
+            </button>
+          ) : !caseItem.urgent_escalated ? (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={
+                saving ||
+                !verifiedImmediateConcern ||
+                safetyReason.trim().length < 2
+              }
+              onClick={() => changeSafetyState(false)}
+            >
+              {saving ? "Saving..." : "Record verified escalation"}
+            </button>
+          ) : null}
+        </details>
+      )}
+    </section>
+  );
+}
+
 function CaseRows({
   cases,
   departments,
@@ -47,6 +407,8 @@ function CaseRows({
   onSpamReview,
   tasks = [],
   onTaskSaved,
+  onPriorityChanged,
+  initialCaseId,
 }) {
   const [selectedCaseId, setSelectedCaseId] = useState(null);
 
@@ -77,11 +439,9 @@ function CaseRows({
     }
 
     setSelectedCaseId((current) =>
-      cases.some((item) => item.id === current)
-        ? current
-        : cases[0].id
+      chooseSelectedCaseId(cases, initialCaseId, current),
     );
-  }, [cases]);
+  }, [cases, initialCaseId]);
 
   const selectedCase = useMemo(
     () => cases.find((item) => item.id === selectedCaseId) || cases[0],
@@ -93,6 +453,10 @@ function CaseRows({
     [tasks, selectedCase?.id]
   );
   const caseItem = selectedCase;
+  const reportPriorityFeedback = (feedback, failure = "") => {
+    setError(failure);
+    setMessage(feedback);
+  };
 
   useEffect(() => {
     if (role !== "coordinator" || !selectedCase?.id) {
@@ -491,13 +855,38 @@ function CaseRows({
               onClick={() => setSelectedCaseId(item.id)}
             >
               <div className="case-list-item-top">
-                <span>CASE #{item.id}</span>
+                <div className="case-list-case-id">
+                  <span>CASE #{item.id}</span>
+                  <PriorityBadge level={item.priority_level} />
+                </div>
 
                 <span
                   className={`status-badge case-status-${item.status}`}
                 >
                   {caseStatusLabel(item.status)}
                 </span>
+              </div>
+
+              <div className="case-list-priority">
+                <span>
+                  {item.priority_score == null
+                    ? "Pending review"
+                    : `${item.priority_score}/100`}
+                </span>
+                {prioritySourceLabel(item) && (
+                  <span className="priority-source-indicator">
+                    {prioritySourceLabel(item)}
+                  </span>
+                )}
+                {item.urgent_escalated && (
+                  <span
+                    className="priority-urgent-dot"
+                    aria-label="Urgent safety escalation"
+                    title="Verified urgent safety escalation"
+                  >
+                    !
+                  </span>
+                )}
               </div>
 
               <strong>
@@ -546,6 +935,17 @@ function CaseRows({
                 {caseStatusLabel(caseItem.status)}
               </span>
             </div>
+
+            {(role === "admin" || role === "coordinator") && (
+              <CasePriorityPanel
+                key={caseItem.id}
+                caseItem={caseItem}
+                role={role}
+                onUpdate={onUpdate}
+                onFeedback={reportPriorityFeedback}
+                onPriorityChanged={onPriorityChanged}
+              />
+            )}
 
             {/* ADMIN ROUTING SUMMARY */}
             {role === "admin" && (
@@ -820,9 +1220,6 @@ function CaseRows({
                       : "Unavailable"}
                   </p>
 
-                  {caseItem.urgency && (
-                    <p>Urgency: {caseItem.urgency}</p>
-                  )}
                 </section>
 
                 <div className="role-assignment-controls">
@@ -1274,7 +1671,17 @@ function CoordinatorActionRequests({
 
 export default function RoleDashboard() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [priorityFilter, setPriorityFilter] = useState("all");
+  const requestedCaseId = searchParams.get("case_id") || "";
+  const effectivePriorityFilter = requestedCaseId ? "all" : priorityFilter;
   const role = user.role;
+  const clearRequestedCase = useCallback(() => {
+    if (!requestedCaseId) return;
+    const nextSearchParams = new URLSearchParams(searchParams);
+    nextSearchParams.delete("case_id");
+    setSearchParams(nextSearchParams, { replace: true });
+  }, [requestedCaseId, searchParams, setSearchParams]);
 
   const [cases, setCases] = useState([]);
   const [spamFilter, setSpamFilter] = useState("all");
@@ -1310,10 +1717,42 @@ export default function RoleDashboard() {
           );
         }
 
-        const caseData =
-          role === "admin"
-            ? await getAdminCases(spamFilter)
-            : await caseLoader();
+        let caseData;
+        if (requestedCaseId) {
+          const caseDetailLoader = {
+            admin: getAdminCase,
+            coordinator: getCoordinatorCase,
+            department_staff: getDepartmentCase,
+          }[role];
+          const requestedId = Number(requestedCaseId);
+          if (
+            !caseDetailLoader ||
+            !/^[1-9]\d*$/.test(requestedCaseId) ||
+            !Number.isSafeInteger(requestedId)
+          ) {
+            throw new Error(
+              "This case is unavailable or you do not have permission to view it.",
+            );
+          }
+
+          setCases([]);
+          try {
+            caseData = [await caseDetailLoader(requestedId)];
+          } catch (caseError) {
+            if (caseError.status === 403 || caseError.status === 404) {
+              throw new Error(
+                "This case is unavailable or you do not have permission to view it.",
+                { cause: caseError },
+              );
+            }
+            throw caseError;
+          }
+        } else {
+          caseData =
+            role === "admin"
+              ? await getAdminCases(spamFilter, effectivePriorityFilter)
+              : await caseLoader(effectivePriorityFilter);
+        }
 
         const optional = [
           {
@@ -1389,7 +1828,13 @@ export default function RoleDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [role, reloadKey, spamFilter]);
+  }, [
+    role,
+    reloadKey,
+    spamFilter,
+    effectivePriorityFilter,
+    requestedCaseId,
+  ]);
 
   const updateCase = useCallback((updatedCase) => {
     setCases((current) =>
@@ -1402,9 +1847,16 @@ export default function RoleDashboard() {
   }, []);
 
   const refreshSpamCases = useCallback(async () => {
-    const updatedCases = await getAdminCases(spamFilter);
+    const updatedCases = await getAdminCases(
+      spamFilter,
+      effectivePriorityFilter,
+    );
     setCases(Array.isArray(updatedCases) ? updatedCases : []);
-  }, [spamFilter]);
+  }, [spamFilter, effectivePriorityFilter]);
+
+  const refreshPriorityCases = useCallback(() => {
+    setReloadKey((key) => key + 1);
+  }, []);
 
   const saveTask = useCallback((savedTask) => {
     setTasks((current) =>
@@ -1627,7 +2079,10 @@ export default function RoleDashboard() {
                           : "secondary-button"
                       }
                       aria-pressed={spamFilter === filter.value}
-                      onClick={() => setSpamFilter(filter.value)}
+                      onClick={() => {
+                        clearRequestedCase();
+                        setSpamFilter(filter.value);
+                      }}
                     >
                       {filter.label}
                     </button>
@@ -1635,6 +2090,37 @@ export default function RoleDashboard() {
                 </div>
               </div>
             )}
+
+            <div className="priority-filter-control">
+              {requestedCaseId && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={clearRequestedCase}
+                >
+                  Back to all cases
+                </button>
+              )}
+              <label className="field-group">
+                Priority
+                <select
+                  value={effectivePriorityFilter}
+                  onChange={(event) => {
+                    setPriorityFilter(event.target.value);
+                    clearRequestedCase();
+                  }}
+                >
+                  <option value="all">All Priorities</option>
+                  {priorityFilters.map((level) => (
+                    <option key={level} value={level}>
+                      {level === "awaiting_review"
+                        ? "Awaiting Review"
+                        : `${level[0].toUpperCase()}${level.slice(1)}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
 
             <h2>
               {role === "department_staff"
@@ -1646,6 +2132,7 @@ export default function RoleDashboard() {
               cases={cases}
               departments={departments}
               role={role}
+              initialCaseId={requestedCaseId}
               onUpdate={updateCase}
               tasks={tasks}
               onTaskSaved={
@@ -1655,6 +2142,7 @@ export default function RoleDashboard() {
               }
 
               onSpamReview={refreshSpamCases}
+              onPriorityChanged={refreshPriorityCases}
             />
           </>
         )}

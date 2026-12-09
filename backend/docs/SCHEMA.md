@@ -78,6 +78,9 @@ credentialed CORS. Keep the frontend and API same-site (preferably same-origin
 behind a reverse proxy) so the session cookie's `SameSite=Lax` policy works
 without weakening it. Cross-site frontend/API hosting requires an explicit
 security review and is not supported by changing CORS alone.
+Outside production, the backend also allows the local Vite origins on ports
+5173 and 5174 for `localhost` and `127.0.0.1`. These development origins are
+not added to an explicitly configured production allowlist.
 
 Session cookies are `HttpOnly`, `SameSite=Lax`, scoped to `/`, and are marked
 `Secure` only when `SESSION_COOKIE_SECURE=true`. Production startup refuses to
@@ -238,6 +241,250 @@ Local sequence:
 5. Register with a valid `.edu.in` college address and Indian mobile number,
    open the local mail-catcher inbox, enter the code at `/verify-email`, then
    sign in. Accounts cannot log in before verification.
+
+## Priority-based case management
+
+The existing `cases.priority` column remains the AI-generated advisory label;
+it is not used as a safety decision. Priority management adds separate
+`severity`, `urgency`, optional `deadline_date`, `priority_score`,
+`priority_level`, `priority_updated_at`, `priority_override`, and
+`manual_priority` fields, plus assessment status/source, confidence,
+explanation, input fingerprint, and assessment timestamp. The
+`case_ai_priority_assessments` table retains each prediction/failure for audit.
+The original priority migration initializes old rows with `unassessed`,
+`routine`, no deadline, score `0`, and level `low`; the schema-repair migration
+marks their assessment source as `legacy` and preserves their stored values.
+Unresolved legacy rows with unassessed severity are exposed and recalculated as
+`awaiting_review`, not Low; the scheduled priority worker also attempts their
+first assessment and records an unavailable result for staff review. Resolved
+cases retain their stored historical priority. The repair migration also
+ensures `case_priority_audits` and safety-escalation actor/timestamp fields
+exist.
+Coordinator assignment, department routing, and case status transitions remain
+unchanged.
+
+The scoring rules are defined by `PriorityScoringConfig` in
+`priority_service.py` and can be tuned there:
+
+| Factor | Rule | Maximum |
+|---|---|---:|
+| Severity | low 10, medium 20, high 30, critical 40 (`unassessed` is not scored) | 40 |
+| Urgency | routine 0, soon 8, urgent 17, immediate 25 | 25 |
+| Waiting time | up to 2 days 0, 3-7 days 5, 8-14 days 10, 15+ days 15 | 15 |
+| Deadline | over 7 days 0, 4-7 days 3, 1-3 days 6, today 8, overdue 10 | 10 |
+| Repeated unresolved issue | another unresolved case for the same student and category | 10 |
+
+The score is clamped to 0-100 and classified as Critical (80+), High (60-79),
+Medium (30-59), or Low (0-29). Priority assessment reuses
+`ai_service.groq_service.get_groq_client()` and its `GROQ_API_KEY` configuration,
+using the configured `openai/gpt-oss-120b` model. Groq receives the submitted
+category, local category suggestion, and case title/description after common
+email, phone, explicit-name, and student-ID patterns are redacted. The response
+is validated and includes an advisory recommendation, confidence, explanation,
+and reported severity/urgency indicators. The existing score and final level
+are still computed from the documented weights; the AI recommendation does not
+replace scoring or trigger a verified safety escalation. The existing
+assessment-history schema stores the recommendation and indicators in its
+explanation text, alongside the scored level, confidence, and assessment
+status.
+
+Identifier redaction is best-effort and cannot detect every name or indirect
+identifier. Review institutional privacy and data-processing requirements
+before enabling live student narratives with the external provider.
+
+Ambiguous or insufficient responses, invalid JSON, missing API configuration,
+timeouts, and provider errors remain `awaiting_review`, never Low. Each request
+has a 12-second timeout and allows one SDK retry (two attempts total). The
+model must not diagnose a student or determine/trigger a verified safety
+escalation. Do not send real student cases when testing provider access.
+
+Admins and assigned Coordinators may record human-verified severity, urgency,
+and deadlines with a reason. Admins may also set/clear a manual level
+override. Recalculations continue to refresh the numeric score but retain the
+manual effective level until the override is removed. A verified immediate
+safety concern pins the effective level to Critical and score to 100 until
+resolution/closure; no AI reassessment can downgrade it. Resolved/closed cases
+are not active escalations and retain historical fields/audits.
+
+Admins can set/clear a manual level override. Recalculations continue to
+refresh the numeric score but retain the manual effective level until the
+override is removed. Priority history records automatic score/level changes,
+override changes, escalation trigger, and acknowledgement with previous/new
+score and level, previous/new manual level and override state, timestamp, actor
+when applicable, and reason.
+
+### Priority API
+
+Admin and Coordinator case lists are ordered by active safety escalation,
+priority level, descending score, then oldest unresolved case. Both accept
+`priority_level=critical|high|medium|low|awaiting_review`; Admin case listing
+also retains its `spam_filter` option. Students continue to use their existing
+case endpoints and cannot modify staff priority inputs or overrides.
+
+* `GET /api/v1/admin/cases/priority-statistics`
+* `GET /api/v1/coordinator/cases/priority-statistics` (assigned cases only)
+* `GET /api/v1/admin/cases/{case_id}` (Admin only; redacted case response,
+  for case-specific notification links)
+* `GET /api/v1/coordinator/cases/{case_id}` (assigned Coordinator only)
+* `GET /api/v1/department/cases/{case_id}` (provisioned department only)
+* `PATCH /api/v1/cases/{case_id}/priority-inputs` (Admin or assigned
+  Coordinator; requires CSRF and a reason):
+
+  ```json
+  {
+    "severity": "high",
+    "urgency": "urgent",
+    "deadline_date": "2026-12-15",
+    "reason": "Reviewed with the student and support team"
+  }
+  ```
+
+  Set `deadline_date` to `null` to remove it. Omitted inputs remain unchanged.
+* `PATCH /api/v1/admin/cases/{case_id}/priority` (Admin only):
+
+  ```json
+  {"priority_level": "high", "reason": "Administrator review"}
+  ```
+* `DELETE /api/v1/admin/cases/{case_id}/priority` (Admin only; JSON reason
+  body) removes the override and restores the calculated level.
+* `POST /api/v1/cases/{case_id}/urgent-escalation` (Admin or assigned
+  Coordinator; requires explicit `verified: true` and a reason):
+
+  ```json
+  {"verified": true, "reason": "Immediate concern verified in person"}
+  ```
+* `POST /api/v1/cases/{case_id}/urgent-escalation/acknowledge` records a
+  human acknowledgement and reason.
+* `GET /api/v1/cases/{case_id}/priority-history` returns the priority audit
+  events to an Admin or the assigned Coordinator.
+
+Case-list and priority-action responses include `priority_score`, `priority_level`,
+`severity`, `urgency`, `waiting_days`, `deadline_date`, `deadline_status`,
+`priority_override`, `manual_priority`, `urgent_escalated`, and
+`urgent_acknowledged`. Statistics responses contain the persisted priority
+counts, overdue count, unresolved count, and active safety escalation count.
+These are database aggregates scoped to all Admin cases or the current
+Coordinator's assigned cases.
+
+### Recalculation and deployment
+
+Case creation saves the case before attempting Groq assessment. Assessment
+uses an input fingerprint to avoid repeated inference for unchanged text; a
+failed request leaves the persisted case available for staff review. Updating
+human-verified inputs recalculates immediately; status changes also update
+related unresolved cases so a closed repeat no longer inflates their scores.
+A background loop recalculates
+unresolved cases for waiting-time/deadline changes and checks stored
+fingerprints for changed text; it runs
+with the existing FastAPI background-loop lifecycle, processes cases in
+batches of 200, and defaults to once per hour. Set
+`MINDBRIDGE_PRIORITY_RECALC_INTERVAL_SECONDS` to an integer of at least 60 to
+change the interval. Use a single application scheduler instance in multi-
+worker deployments (or coordinate the setting through the deployment
+platform); database row locks prevent concurrent recalculation from producing
+duplicate changes on databases that support `SELECT FOR UPDATE`.
+
+Apply the additive schema changes from `backend` using the existing database
+configuration:
+
+```powershell
+python -m alembic upgrade head
+```
+
+No new package is required. The regular test suite uses in-memory SQLite;
+SQLite ignores row locks, while production MySQL enforces them. The
+`8a7c4d2e9f10` repair migration adds missing case priority columns/indexes and
+the AI assessment history table idempotently. It is forward-only to avoid
+deleting case history during rollback. Check the target database and take a
+backup before applying migrations; containers do not run migrations at startup.
+
+To check actual Groq inference locally, run this from `backend` with the
+existing `GROQ_API_KEY` configured in the environment or local `.env`, using
+only synthetic text:
+
+```powershell
+python -c "from ai_service.priority_assessment import predict_case_priority; print(predict_case_priority(title='Routine coursework question', description='Please explain the assignment deadline.', category='academic', ai_category='academic_support').model_dump())"
+```
+
+### Priority notifications
+
+Priority events reuse the existing `notifications` table, authenticated REST
+routes, unread count, and cookie-authenticated WebSocket manager. The migration
+adds a nullable unique `event_key` to that table for idempotent event delivery.
+Priority notification types are `CASE_PRIORITY_CRITICAL`,
+`CASE_PRIORITY_UPGRADED`, `CASE_URGENT_ESCALATION`,
+`CASE_PRIORITY_REMINDER`, and `CASE_RESOLVED`.
+
+Critical events go to Admins and the assigned Coordinator, if any. High
+upgrades go only to the assigned Coordinator. Urgent safety escalations and
+case closure go to Admins and the assigned Coordinator. Notification text
+contains only the case identifier and priority/event state, never the case
+description. Staff links open the case in the existing role dashboard; the
+dashboard API continues to enforce Admin/Coordinator case access.
+
+Priority audit rows are dispatched after the case transaction commits.
+Notification rows are committed before WebSocket delivery; failed socket sends
+are logged and the notifications remain available through REST. Event keys
+include the audit transition and recipient, while reminder keys include a
+per-case, per-recipient interval window. Reprocessing an event therefore does
+not create duplicates.
+
+Critical reminders are sent only to staff with an unread critical alert.
+Marking that alert read acknowledges it for that recipient; acknowledging an
+active safety escalation also suppresses its reminders. Resolved and closed
+cases are excluded. The existing hourly notification reminder loop runs this
+check; set `MINDBRIDGE_CRITICAL_REMINDER_INTERVAL_HOURS` to an integer of at
+least `1` (default `24`) to change the reminder interval. In multi-worker
+deployments, use one application scheduler instance or coordinate scheduling
+through the deployment platform.
+
+### Docker and Render
+
+The root `Dockerfile.backend` builds from the repository root so it can include
+the existing `ai_service/models` artifacts. `frontend/Dockerfile` builds the
+Vite client and serves it through Nginx. Nginx proxies `/api/`, `/ws/`, and
+`/health` to the backend for same-origin session cookies and secure WebSockets.
+`.dockerignore` excludes local `.env` files, node modules, and the local RAG
+cache. No container entrypoint applies migrations.
+
+For local Docker Compose, copy root `.env.example` to `.env` and
+`backend/.env.example` to `backend/.env`, fill in local-only credentials, then
+run:
+
+```powershell
+docker compose run --rm backend alembic upgrade head
+docker compose up --build
+```
+
+The database, RAG index, and Hugging Face model cache use named volumes. Do not
+point this configuration at a production database.
+
+`render.yaml` defines two Docker web services in the same Render region:
+`mindbridge-api` and `mindbridge-frontend`. Render does not provide a managed
+MySQL database in a Blueprint; provision an external managed MySQL service
+compatible with the existing schema, and provide `DB_USER`, `DB_PASSWORD`,
+`DB_HOST`, and `DB_NAME`. The backend expects a trusted CA file at
+`DB_SSL_CA_PATH` (the image includes the repository's existing `backend/ca.pem`;
+confirm it matches the selected MySQL provider). It requires persistent storage
+at `/var/data` for the Hugging Face model cache and RAG index. The frontend
+proxies to `http://mindbridge-api:10000` over Render's private network.
+
+Set exact `FRONTEND_ORIGINS` and `FRONTEND_URL` values to the frontend HTTPS
+origin after Render assigns the service hostname. Supply `OTP_HASH_SECRET`
+(Render generates one), `GROQ_API_KEY` for the existing RAG chatbot, and Brevo
+SMTP credentials using `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`,
+`SMTP_USE_TLS=true`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL`.
+Keep credentials in Render environment variables, never in the repository.
+The frontend API base remains empty because Nginx proxies API and WebSocket
+requests.
+
+Before a production migration, confirm the Render backend's `DB_HOST` and
+`DB_NAME`, take a database backup, inspect `alembic current` and
+`alembic heads`, then run `alembic upgrade head` from `/app/backend` using a
+Render shell or a controlled one-off deployment command. Verify `/health`,
+authentication/CSRF, the database schema, API case listing, notifications,
+and `/ws/notifications` over `wss://`. Render deployment and database migration
+have not been performed from this workspace.
 6. Provision privileged local accounts with `provision_user.py` using a local
    database. Department staff must receive a trusted department name.
 
@@ -404,7 +651,7 @@ Remove-Item Env:MINDBRIDGE_TESTING
 | PATCH | `/api/v1/coordinator/tasks/{id}` | Assigned Coordinator only; `cancel` open tasks or `reopen` completed ones (reason required), CSRF required |
 | GET | `/api/v1/department/tasks`, `/tasks/summary`, `/tasks/{id}` | Department staff, own department only; consent-gated identity |
 | PATCH | `/api/v1/department/tasks/{id}/status` | Department staff, own department only; `in_progress` or `completed` (note required), CSRF required |
-| GET | `/api/v1/notifications` | Student, own cases only |
+| GET | `/api/v1/notifications` | Authenticated user, own notifications only |
 
 The `/api/v1/cases/{id}` family also includes student-only identity preference,
 consent withdrawal, and disclosure-audit operations. Department identity
