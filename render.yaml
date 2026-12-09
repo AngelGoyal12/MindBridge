@@ -64,7 +64,7 @@ services:
     name: mindbridge-frontend
     runtime: docker
     region: oregon
-    plan: starter
+    plan: free
     dockerfilePath: ./frontend/Dockerfile
     dockerContext: ./frontend
     healthCheckPath: /health
