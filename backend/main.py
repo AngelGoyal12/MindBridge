@@ -22,10 +22,13 @@ from ai_service.case_intelligence import analyze_case
 import joblib
 from pathlib import Path
 
-from ai_service.rag.rag_chat_service import (
-    initialize_rag,
-    ask_university_chatbot
-)
+ENABLE_RAG = os.getenv("ENABLE_RAG", "true").lower() == "true"
+
+if ENABLE_RAG:
+    from ai_service.rag.rag_chat_service import (
+        initialize_rag,
+        ask_university_chatbot
+    )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -139,7 +142,11 @@ app = FastAPI(
 
 @app.on_event("startup")
 def startup_rag():
-    initialize_rag()
+    if ENABLE_RAG:
+        initialize_rag()
+        logger.info("RAG initialized successfully")
+    else:
+        logger.info("RAG disabled for this environment")
     
 app.include_router(notifications_router)
 app.include_router(password_reset_router)
@@ -153,8 +160,10 @@ class ChatbotQuestion(BaseModel):
     chat_history: list[dict] = Field(default_factory=list)
 
 
-@app.post("/api/v1/chatbot/ask")
+@app.post("/api/v1/chatbot/ask", include_in_schema=ENABLE_RAG)
 def chatbot_ask(data: ChatbotQuestion):
+    if not ENABLE_RAG:
+        raise HTTPException(status_code=503, detail="RAG chatbot is currently disabled")
     try:
         result = ask_university_chatbot(
     data.question,

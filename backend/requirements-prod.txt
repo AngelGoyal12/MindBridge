@@ -1,0 +1,12 @@
+﻿fastapi
+uvicorn[standard]
+sqlalchemy
+pymysql
+python-dotenv
+alembic
+pwdlib[argon2]
+email-validator
+scikit-learn==1.9.1
+joblib
+groq
+google-genai
