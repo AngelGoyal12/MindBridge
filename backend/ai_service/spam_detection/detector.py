@@ -1,13 +1,5 @@
 
 import re
-from pathlib import Path
-
-import joblib
-
-BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = BASE_DIR / "models" / "spam_classifier.joblib"
-
-spam_model = joblib.load(MODEL_PATH)
 
 SPAM_PHRASES = [
     "win cash now",
@@ -36,13 +28,8 @@ PROMOTIONAL_KEYWORDS = [
     "winner",
     "cash prize",
     "bonus rewards",
-    "cheap followers",
     "guaranteed profit",
-    "free gift",
     "investment scheme",
-    "buy subscribers",
-    "buy followers",
-    "buy likes",
     "earn money",
     "registration fee",
 ]
@@ -50,12 +37,6 @@ PROMOTIONAL_KEYWORDS = [
 def detect_spam(title, description):
     text = f"{title} {description}".strip()
     normalized_text = re.sub(r"\s+", " ", text.lower())
-
-    probabilities = spam_model.predict_proba([text])[0]
-    classes = list(spam_model.classes_)
-
-    spam_index = classes.index("spam")
-    ml_spam_probability = float(probabilities[spam_index])
 
     matched_phrases = [
         phrase for phrase in SPAM_PHRASES
@@ -73,10 +54,7 @@ def detect_spam(title, description):
     )
 
     short_link_domains = [
-        "bit.ly",
-        "tinyurl.com",
-        "cutt.ly",
-        "rb.gy",
+        "bit.ly", "tinyurl.com", "cutt.ly", "rb.gy"
     ]
 
     suspicious_links = [
@@ -103,15 +81,11 @@ def detect_spam(title, description):
     if repeated_words:
         rule_score += 1
 
-    strong_ml_signal = ml_spam_probability >= 0.75
-    strong_rule_signal = rule_score >= 2
-
-    is_spam = strong_ml_signal and strong_rule_signal
+    # Conservative rule: only strong indicators are quarantined.
+    is_spam = rule_score >= 4
+    spam_confidence = min(rule_score / 5, 1.0)
 
     reasons = []
-
-    if ml_spam_probability >= 0.50:
-        reasons.append("ML model detected spam-like language")
 
     if matched_phrases:
         reasons.append("Known promotional or scam phrase detected")
@@ -127,8 +101,8 @@ def detect_spam(title, description):
 
     return {
         "is_spam": is_spam,
-        "spam_confidence": round(ml_spam_probability, 4),
-        "ml_spam_probability": round(ml_spam_probability, 4),
+        "spam_confidence": round(spam_confidence, 4),
+        "ml_spam_probability": None,
         "rule_score": rule_score,
         "routing_status": (
             "quarantined" if is_spam else "pending_review"
@@ -137,5 +111,3 @@ def detect_spam(title, description):
             "; ".join(reasons) if reasons else None
         ),
     }
-
-

@@ -1,4 +1,3 @@
-
 import hashlib
 import asyncio
 import json
@@ -16,11 +15,12 @@ from ai_service.groq_service import (
     generate_coordinator_insights,
     generate_case_action_plan,
 )
-
-from ai_service.similar_cases import find_similar_cases
-from ai_service.case_intelligence import analyze_case
-import joblib
 from pathlib import Path
+
+# from ai_service.similar_cases import find_similar_cases
+# from ai_service.case_intelligence import analyze_case
+# import joblib
+# from pathlib import Path
 
 ENABLE_RAG = os.getenv("ENABLE_RAG", "true").lower() == "true"
 
@@ -32,16 +32,15 @@ if ENABLE_RAG:
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-MODEL_PATH = BASE_DIR / "ai_service" / "models" / "multinomial_nb_model.joblib"
-VECTORIZER_PATH = BASE_DIR / "ai_service" / "models" / "tfidf_vectorizer.joblib"
+# MODEL_PATH = BASE_DIR / "ai_service" / "models" / "multinomial_nb_model.joblib"
+# VECTORIZER_PATH = BASE_DIR / "ai_service" / "models" / "tfidf_vectorizer.joblib"
 
-ai_model = joblib.load(MODEL_PATH)
-ai_vectorizer = joblib.load(VECTORIZER_PATH)
+# ai_model = joblib.load(MODEL_PATH)
+# ai_vectorizer = joblib.load(VECTORIZER_PATH)
 
-
-print("AI MODEL CLASSES:", ai_model.classes_)
-print("AI MODEL TYPE:", type(ai_model))
-print("VECTORIZER FEATURES:", len(ai_vectorizer.get_feature_names_out()))
+# print("AI MODEL CLASSES:", ai_model.classes_)
+# print("AI MODEL TYPE:", type(ai_model))
+# print("VECTORIZER FEATURES:", len(ai_vectorizer.get_feature_names_out()))
 
 from fastapi import (
     FastAPI,
@@ -1636,8 +1635,6 @@ def create_case(
             title=case.title,
             description=case.description,
             submitted_category=case.category,
-            model=ai_model,
-            vectorizer=ai_vectorizer,
             provisioned_departments=provisioned_departments,
         )
     except Exception as error:
@@ -4985,74 +4982,74 @@ class AICategoryRequest(BaseModel):
         return value.strip()
 
 
-@app.post("/api/v1/ai/predict-category")
-def predict_case_category(
-    payload: AICategoryRequest,
-    current_user: models.User = Depends(
-        require_roles(Role.STUDENT.value)
-    ),
-    _: None = Depends(require_csrf_token),
-):
-    text = f"{payload.title} {payload.description}"
+# @app.post("/api/v1/ai/predict-category")
+# def predict_case_category(
+#     payload: AICategoryRequest,
+#     current_user: models.User = Depends(
+#         require_roles(Role.STUDENT.value)
+#     ),
+#     _: None = Depends(require_csrf_token),
+# ):
+#     text = f"{payload.title} {payload.description}"
 
-    transformed_text = ai_vectorizer.transform([text])
+#     transformed_text = ai_vectorizer.transform([text])
 
-    predicted_category = ai_model.predict(transformed_text)[0]
+#     predicted_category = ai_model.predict(transformed_text)[0]
 
-    probabilities = ai_model.predict_proba(transformed_text)
-    confidence = float(max(probabilities[0]))
+#     probabilities = ai_model.predict_proba(transformed_text)
+#     confidence = float(max(probabilities[0]))
 
-    return {
-        "predicted_category": str(predicted_category),
-        "confidence": round(confidence, 4),
-        "message": "AI suggestion only. Please review before submitting."
-    }
+#     return {
+#         "predicted_category": str(predicted_category),
+#         "confidence": round(confidence, 4),
+#         "message": "AI suggestion only. Please review before submitting."
+#     }
 
 
 
-@app.get("/api/v1/coordinator/cases/{case_id}/similar")
-def get_similar_cases(
-    case_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(
-        require_roles(Role.COORDINATOR.value)
-    ),
-):
-    # Fetch only the case assigned to this coordinator.
-    current_case = (
-        db.query(models.Case)
-        .filter(
-            models.Case.id == case_id,
-            models.Case.assigned_coordinator_id == current_user.id
-        )
-        .first()
-    )
+# @app.get("/api/v1/coordinator/cases/{case_id}/similar")
+# def get_similar_cases(
+#     case_id: int,
+#     db: Session = Depends(get_db),
+#     current_user: models.User = Depends(
+#         require_roles(Role.COORDINATOR.value)
+#     ),
+# ):
+#     # Fetch only the case assigned to this coordinator.
+#     current_case = (
+#         db.query(models.Case)
+#         .filter(
+#             models.Case.id == case_id,
+#             models.Case.assigned_coordinator_id == current_user.id
+#         )
+#         .first()
+#     )
 
-    if current_case is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Assigned case not found."
-        )
+#     if current_case is None:
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Assigned case not found."
+#         )
 
-    # Fetch other cases assigned to the same coordinator.
-    candidate_cases = (
-        db.query(models.Case)
-        .filter(
-            models.Case.assigned_coordinator_id == current_user.id,
-            models.Case.id != case_id
-        )
-        .all()
-    )
+#     # Fetch other cases assigned to the same coordinator.
+#     candidate_cases = (
+#         db.query(models.Case)
+#         .filter(
+#             models.Case.assigned_coordinator_id == current_user.id,
+#             models.Case.id != case_id
+#         )
+#         .all()
+#     )
 
-    similar_cases = find_similar_cases(
-        current_case=current_case,
-        candidate_cases=candidate_cases,
-        vectorizer=ai_vectorizer,
-        top_n=3
-    )
+#     similar_cases = find_similar_cases(
+#         current_case=current_case,
+#         candidate_cases=candidate_cases,
+#         vectorizer=ai_vectorizer,
+#         top_n=3
+#     )
 
-    return {
-        "case_id": current_case.id,
-        "total_matches": len(similar_cases),
-        "similar_cases": similar_cases
-    }
+#     return {
+#         "case_id": current_case.id,
+#         "total_matches": len(similar_cases),
+#         "similar_cases": similar_cases
+#     }

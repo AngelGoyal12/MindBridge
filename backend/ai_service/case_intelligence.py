@@ -66,8 +66,6 @@ def analyze_case(
     title,
     description,
     submitted_category,
-    model,
-    vectorizer,
     provisioned_departments,
 ):
     text = f"{title} {description}".strip()
@@ -75,21 +73,11 @@ def analyze_case(
 
     # 1. AI category prediction
     ai_category = None
-    ai_confidence = 0.0
-
-    try:
-        features = vectorizer.transform([text])
-        probabilities = model.predict_proba(features)[0]
-        best_index = probabilities.argmax()
-
-        ai_category = str(model.classes_[best_index])
-        ai_confidence = float(probabilities[best_index])
-    except Exception:
-        pass
+    ai_confidence = None
 
     # 2. Department recommendation
     recommended_department = recommend_department(
-        ai_category,
+        submitted_category,
         provisioned_departments,
     )
 
@@ -121,8 +109,9 @@ def analyze_case(
     # 5. Human review reasons
     review_reasons = []
 
-    if ai_category is None or ai_confidence < 0.70:
-        review_reasons.append("Low AI category confidence")
+    review_reasons.append(
+        "AI category prediction disabled; staff review required"
+    )
 
     if (
         ai_category is not None
@@ -141,7 +130,7 @@ def analyze_case(
 
     return {
         "ai_category": ai_category,
-        "ai_confidence": round(ai_confidence, 4),
+        "ai_confidence": round(ai_confidence, 4) if ai_confidence is not None else None,
         "priority": priority,
         "is_spam": is_spam,
         "spam_confidence": spam_confidence,
