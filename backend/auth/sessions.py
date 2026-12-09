@@ -30,6 +30,7 @@ COOKIE_SECURE = resolve_cookie_secure(
     os.getenv("SESSION_COOKIE_SECURE", ""),
 )
 
+COOKIE_SAMESITE = "none" if COOKIE_SECURE else "lax"
 
 def create_session(
     db: Session,
@@ -68,7 +69,7 @@ def create_session(
         max_age=SESSION_DURATION_HOURS * 60 * 60,
         httponly=True,
         secure=COOKIE_SECURE,
-        samesite="lax",
+        samesite=COOKIE_SAMESITE,
         path="/",
     )
 
@@ -106,5 +107,5 @@ def clear_session_cookie(response: Response) -> None:
         path="/",
         httponly=True,
         secure=COOKIE_SECURE,
-        samesite="lax",
+        samesite=COOKIE_SAMESITE,
     )
