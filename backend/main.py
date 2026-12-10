@@ -16,6 +16,7 @@ from ai_service.groq_service import (
     generate_case_action_plan,
 )
 from pathlib import Path
+import httpx
 
 # from ai_service.similar_cases import find_similar_cases
 # from ai_service.case_intelligence import analyze_case
@@ -161,13 +162,64 @@ class ChatbotQuestion(BaseModel):
 
 @app.post("/api/v1/chatbot/ask", include_in_schema=ENABLE_RAG)
 def chatbot_ask(data: ChatbotQuestion):
+
+    # Forward request to laptop's local RAG server
     if not ENABLE_RAG:
-        raise HTTPException(status_code=503, detail="RAG chatbot is currently disabled")
+
+        rag_url = os.getenv("RAG_LOCAL_URL", "").rstrip("/")
+        rag_secret = os.getenv("RAG_SHARED_SECRET", "").strip()
+
+        if not rag_url or not rag_secret:
+            raise HTTPException(
+                status_code=503,
+                detail="Local RAG configuration is missing"
+            )
+
+        try:
+            response = httpx.post(
+                f"{rag_url}/ask",
+                json=data.model_dump(),
+                headers={
+                    "X-RAG-Bridge-Token": rag_secret
+                },
+                timeout=90.0
+            )
+
+            response.raise_for_status()
+            result = response.json()
+
+            return {
+                "success": True,
+                "answer": result["answer"],
+                "sources": result.get("sources", [])
+            }
+
+        except httpx.TimeoutException:
+            raise HTTPException(
+                status_code=504,
+                detail="Local RAG server timed out"
+            )
+
+        except httpx.HTTPStatusError:
+            logger.exception("Local RAG returned an error")
+            raise HTTPException(
+                status_code=502,
+                detail="Local RAG service returned an error"
+            )
+
+        except httpx.RequestError:
+            logger.exception("Could not connect to local RAG")
+            raise HTTPException(
+                status_code=502,
+                detail="Could not connect to local RAG server"
+            )
+
+    # Existing Render-hosted RAG logic
     try:
         result = ask_university_chatbot(
-    data.question,
-    chat_history=data.chat_history
-)
+            data.question,
+            chat_history=data.chat_history
+        )
 
         return {
             "success": True,
@@ -175,11 +227,11 @@ def chatbot_ask(data: ChatbotQuestion):
             "sources": result["sources"]
         }
 
-    except Exception as e:
+    except Exception:
         logger.exception("University chatbot request failed")
         raise HTTPException(
             status_code=500,
-            detail=str(e)
+            detail="Chatbot request failed"
         )
 
 logger = logging.getLogger(__name__)

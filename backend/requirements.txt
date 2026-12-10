@@ -13,3 +13,4 @@ groq
 google-genai
 pymupdf
 faiss-cpu
+httpx
