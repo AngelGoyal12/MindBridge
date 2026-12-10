@@ -1,5 +1,6 @@
 import hashlib
 import asyncio
+import httpx
 import json
 import logging
 import os
@@ -161,26 +162,68 @@ class ChatbotQuestion(BaseModel):
 
 @app.post("/api/v1/chatbot/ask", include_in_schema=ENABLE_RAG)
 def chatbot_ask(data: ChatbotQuestion):
-    if not ENABLE_RAG:
-        raise HTTPException(status_code=503, detail="RAG chatbot is currently disabled")
     try:
-        result = ask_university_chatbot(
-    data.question,
-    chat_history=data.chat_history
-)
+        if ENABLE_RAG:
+            result = ask_university_chatbot(
+                data.question,
+                chat_history=data.chat_history
+            )
+        else:
+            # Production can securely proxy chatbot requests to a local RAG
+            # service through a Cloudflare Tunnel. The browser never sees the
+            # tunnel URL or the shared bridge secret.
+            rag_local_url = os.getenv("RAG_LOCAL_URL", "").strip().rstrip("/")
+            rag_shared_secret = os.getenv("RAG_SHARED_SECRET", "").strip()
+
+            if not rag_local_url or not rag_shared_secret:
+                raise HTTPException(
+                    status_code=503,
+                    detail="RAG chatbot is currently unavailable"
+                )
+
+            with httpx.Client(
+                timeout=httpx.Timeout(120.0, connect=15.0)
+            ) as client:
+                response = client.post(
+                    f"{rag_local_url}/ask",
+                    json=data.dict(),
+                    headers={"X-RAG-Bridge-Token": rag_shared_secret},
+                )
+                response.raise_for_status()
+                result = response.json()
 
         return {
             "success": True,
             "answer": result["answer"],
-            "sources": result["sources"]
+            "sources": result.get("sources", [])
         }
 
-    except Exception as e:
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as error:
+        logger.exception("Local RAG service timed out")
+        raise HTTPException(
+            status_code=504,
+            detail="The RAG service took too long to respond. Please try again."
+        ) from error
+    except httpx.HTTPStatusError as error:
+        logger.exception("Local RAG service returned an error")
+        raise HTTPException(
+            status_code=502,
+            detail="The local RAG service returned an error."
+        ) from error
+    except httpx.RequestError as error:
+        logger.exception("Unable to reach local RAG service")
+        raise HTTPException(
+            status_code=503,
+            detail="The local RAG service is not reachable right now."
+        ) from error
+    except Exception as error:
         logger.exception("University chatbot request failed")
         raise HTTPException(
             status_code=500,
-            detail=str(e)
-        )
+            detail="University chatbot request failed."
+        ) from error
 
 logger = logging.getLogger(__name__)
 
